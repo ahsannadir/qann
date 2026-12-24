@@ -16,6 +16,8 @@ export default defineConfig({
     entrypoint: "./worker/worker.py",
     compatibilityDate: "2026-12-08",
     compatibilityFlags: ["python_workers"],
+    // Custom domain for production traffic (qann.dev).
+    domains: ["qann.dev"],
     env: {
       // D1 database. Schema: schema.sql (applied once, see schema.sql).
       DB: bindings.d1({ name: "qann-db" }),
@@ -25,7 +27,8 @@ export default defineConfig({
       SESSION_SECRET: bindings.secret(),
       // "colab" = hosted mode: start training creates a job for the `qann` library.
       QANN_TRAIN_BACKEND: bindings.text("colab"),
-      // Public URL is taken from the request host when this is empty.
+      // Canonical public URL used in generated install and API commands.
+      QANN_PUBLIC_URL: bindings.text("https://qann.dev"),
     },
   },
 });

@@ -71,7 +71,7 @@ The library also works from Python: `qann.train(...)`, `qann.serve(...)`,
 
 The Worker runs the same Flask app with `QANN_STORAGE=cloud` and
 `QANN_TRAIN_BACKEND=colab` (set in `cloudflare.config.ts`). It needs a D1
-database and an R2 bucket.
+database and an R2 bucket. Production is served on <https://qann.dev>.
 
 ```bash
 npm install

@@ -70,6 +70,10 @@ if cloud.ACTIVE:
     @app.before_request
     def _cloud_boot():
         cloud.set_env(request.environ.get("workers.env"))
+        host = (request.host or "").split(":")[0].lower()
+        if not host.startswith(("localhost", "127.0.0.1")) and request.scheme != "https":
+            return redirect(request.url.replace("http://", "https://", 1), code=308)
+        app.config["SESSION_COOKIE_SECURE"] = request.scheme == "https"
         secret = cloud.env_text("SESSION_SECRET")
         if secret:
             app.secret_key = secret
