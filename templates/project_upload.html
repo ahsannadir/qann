@@ -1,0 +1,90 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Upload data · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Upload data</h1>
+      <p class="ws-page-sub">
+        This project trains {{ project.upload_contract.model or project.task_label }},
+        so every upload is checked against that model's dataset format before it is
+        profiled. The upload lands in step 02, then step 03 freezes its first version.
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="panel">
+    <h2>Dataset file</h2>
+    <div class="upload-contract">
+      <p class="upload-contract-head">
+        <span class="badge badge-strong">{{ project.upload_contract.model or project.task_label }}</span>
+        <span class="upload-contract-tag">
+          {{ project.task_label }}{% if project.model_arch %} · chosen when the project was created{% endif %}
+        </span>
+      </p>
+      <p class="section-lead">
+        <strong>Accepted format:</strong> {{ project.upload_contract.format }}
+      </p>
+      <ul class="upload-rules">
+        {% for rule in project.upload_contract.requirements %}
+        <li>{{ rule }}</li>
+        {% endfor %}
+      </ul>
+      <p class="upload-reject">
+        Any other dataset type is rejected on upload — nothing is added to the project.
+      </p>
+    </div>
+
+    <form class="upload-form" action="{{ url_for('project_upload', project_id=project.id) }}"
+          method="post" enctype="multipart/form-data">
+      <div class="form-row">
+        <label for="ds-name">Display name</label>
+        <input id="ds-name" name="name" type="text" maxlength="80" autocomplete="off"
+               placeholder="Optional — defaults to the file name">
+      </div>
+      <div class="form-row form-row-file">
+        <label for="ds-file">Dataset file</label>
+        <input id="ds-file" class="file-input" name="file" type="file"
+               accept="{{ project.upload_contract.accept }}" required>
+      </div>
+      <button class="btn btn-primary" type="submit">Upload &amp; profile</button>
+    </form>
+  </section>
+
+  <section class="ws-section">
+    <h2>After the upload</h2>
+    <ol class="ws-next">
+      <li>
+        <span class="ws-next-n">02</span>
+        <span><a href="{{ url_for('project_datasets', project_id=project.id) }}">Datasets</a>
+        — the profiled file, its split counts and class table.</span>
+      </li>
+      <li>
+        <span class="ws-next-n">03</span>
+        <span><a href="{{ url_for('project_preprocess', project_id=project.id) }}">Preprocess</a>
+        — freeze version 1 with its resize, normalization, augmentation and split.</span>
+      </li>
+      <li>
+        <span class="ws-next-n">04</span>
+        <span><a href="{{ url_for('project_models', project_id=project.id) }}">Models</a>
+        — the studio binds to the frozen version and inherits its input shape and classes.</span>
+      </li>
+    </ol>
+  </section>
+</div>
+
+{% endblock %}

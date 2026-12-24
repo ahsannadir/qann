@@ -1,0 +1,62 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - {{ 'Detect objects' if detection else ('Classify text' if text else 'Classify an image') }} · {{ config.model_name }}{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/predict.css') }}">
+  {{ super() }}
+{% endblock %}
+
+{% block workspace %}
+
+<div class="infer" id="infer"
+     data-predict-url="{{ url_for('run_predict', run_id=run.id) }}"
+     data-sample-url="{{ url_for('run_sample', run_id=run.id) }}"
+     data-mode="{{ 'text' if text else ('detect' if detection else 'image') }}">
+
+  <section class="infer-head">
+    <div class="infer-intro">
+      <h1>{{ 'Detect objects' if detection else ('Classify text' if text else 'Classify an image') }}</h1>
+      <p class="infer-meta">
+        run {{ "%03d"|format(run.id) }} · {{ config.model_name }} · {{ config.dataset_name }}
+      </p>
+      {% if description %}
+      <ul class="infer-chips" aria-label="Checkpoint contract">
+        {% if text %}
+        <li>{{ description.architecture_label }}</li>
+        <li>{{ description.max_length }} tokens max</li>
+        <li>{{ description.tokenizer_label }}</li>
+        {% if description.vocab_size %}<li>{{ "{:,}".format(description.vocab_size) }} vocab</li>{% endif %}
+        <li>{{ description.classes|length }} classes</li>
+        <li>checkpoint{% if description.epoch %} · epoch {{ description.epoch }}{% endif %}</li>
+        <li>{{ "{:,}".format(config.params) }} params</li>
+        {% else %}
+        <li>{{ description.width }}×{{ description.height }}×{{ description.channels }}</li>
+        <li>{{ description.normalize }}</li>
+        <li>{{ description.classes|length }} classes</li>
+        <li>checkpoint{% if description.epoch %} · epoch {{ description.epoch }}{% endif %}</li>
+        <li>{{ "{:,}".format(config.params) }} params</li>
+        {% endif %}
+      </ul>
+      {% endif %}
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if colab and ready %}
+  <p class="flash flash-success">Inference runs in your Colab session. Keep the <code>qann.serve</code> cell running there. Each input is sent to Colab and the answer returns here.</p>
+  {% endif %}
+
+  {% include "_infer_text.html" if text else ("_infer_detect.html" if detection else "_infer_panels.html") %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/detect.js') if detection else url_for('static', filename='js/predict.js') }}" defer></script>
+{% endblock %}

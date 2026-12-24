@@ -1,0 +1,401 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - Model Studio{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
+{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="{{ url_for('dashboard') }}">Dashboard</a>
+  <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+{% endblock %}
+
+{% block topcta %}
+  <a class="btn btn-ghost" href="{{ url_for('project_models', project_id=project.id) }}">Back to project models</a>
+{% endblock %}
+
+{% block content %}
+{% set active = namespace(entry=models[0]) %}
+{% for entry in models %}
+{% if entry.id == spec.architecture %}{% set active.entry = entry %}{% endif %}
+{% endfor %}
+{% set entry = active.entry %}
+{% set detect = (graph.nodes | selectattr('type', 'equalto', 'Detect') | list | first) %}
+
+<div class="studio" id="studio">
+
+  <section class="studio-head">
+    <div class="studio-intro">
+      <h1>Model Studio</h1>
+      <p class="studio-sub">
+        This project fixed its detector when it was created: {{ entry.name }}. The graph
+        below shows every layer of that model and its metadata. Adjust the training
+        budget here — the frozen version fixes the class order, counts and images.
+      </p>
+    </div>
+    <div class="studio-actions">
+      <p class="studio-status" id="save-status" data-state="{{ 'saved' if model else 'draft' }}">
+        {% if model %}Saved {{ model.updated_str }}{% else %}Draft — not saved{% endif %}
+      </p>
+      {% if model %}
+      <button class="btn btn-train" type="submit" form="train-form">Start training</button>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" form="det-form">
+        {{ 'Save changes' if model else 'Save detector' }}
+      </button>
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <form id="det-form" class="studio-form" method="post"
+        action="{{ url_for('save_detection_model', project_id=project.id) }}">
+    {% if model %}<input type="hidden" name="model_id" value="{{ model.id }}">{% endif %}
+
+    <div class="studio-shell">
+
+      <aside class="studio-rail" aria-label="Detector controls">
+
+        <section class="rail-block" data-block="version">
+          <header class="rail-head">
+            <h2>Version</h2>
+            <span class="rail-meta">frozen data</span>
+          </header>
+          <div class="field">
+            <label for="det-version">Dataset version</label>
+            <select id="det-version" name="version_id" {{ 'disabled' if model }}>
+              {% for group in version_groups %}
+              <optgroup label="{{ group.dataset }}">
+                {% for v in group.versions %}
+                <option value="{{ v.id }}" {{ 'selected' if v.id == selected_version_id }}>
+                  {{ v.label }} · {{ v.class_count or 0 }} classes · {{ v.images }} images{{ '' if v.prepared else ' · missing files' }}
+                </option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+          <p class="rail-note" id="version-note">
+            {% if model %}
+            A detector stays linked to the version it was built for. Create another
+            model to train on a different version.
+            {% else %}
+            The version fixes the class order and counts. Extracted images and labels
+            come from this frozen snapshot.
+            {% endif %}
+          </p>
+        </section>
+
+        <section class="rail-block" data-block="model">
+          <header class="rail-head">
+            <h2>Model</h2>
+            <span class="rail-meta">{{ entry.name }} · {{ graph.layers }} layers</span>
+          </header>
+
+          <input type="hidden" name="architecture" value="{{ spec.architecture }}">
+
+          <div class="field">
+            <label for="det-name">Name</label>
+            <input id="det-name" name="name" type="text" maxlength="80" required
+                   autocomplete="off" value="{{ spec.name }}">
+          </div>
+
+          <div class="field">
+            <span>Architecture</span>
+            <p class="det-fixed">
+              {{ entry.name }}
+              <span>fixed at project creation · {{ graph.params_str }} params · {{ entry.map50_95 }} mAP50-95</span>
+            </p>
+          </div>
+          <p class="rail-note">
+            The size stays with the project. Create a new project to use another
+            YOLO26 size.
+          </p>
+
+          {% if model %}
+          <div class="studio-delete">
+            <button class="rail-link" type="submit" form="delete-form">Delete this detector</button>
+          </div>
+          {% endif %}
+        </section>
+
+        <section class="rail-block" data-block="training">
+          <header class="rail-head">
+            <h2>Training</h2>
+            <span class="rail-meta">travels with the spec</span>
+          </header>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="det-imgsz">Image size</label>
+              <input id="det-imgsz" name="imgsz" type="number" min="64" max="1280" step="32"
+                     value="{{ spec.input.imgsz }}" required>
+            </div>
+            <div class="field">
+              <label for="det-epochs">Epochs</label>
+              <input id="det-epochs" name="epochs" type="number" min="1" max="1000"
+                     value="{{ spec.training.epochs }}" required>
+            </div>
+            <div class="field">
+              <label for="det-batch">Batch size</label>
+              <input id="det-batch" name="batch_size" type="number" min="1" max="128"
+                     value="{{ spec.training.batch_size }}" required>
+            </div>
+            <div class="field">
+              <label for="det-patience">Early stop</label>
+              <input id="det-patience" name="patience" type="number" min="0" max="100"
+                     value="{{ spec.training.patience }}">
+            </div>
+            <div class="field">
+              <label for="det-optimizer">Optimizer</label>
+              <select id="det-optimizer" name="optimizer">
+                {% for name in ['auto', 'SGD', 'Adam', 'AdamW', 'NAdam', 'RAdam', 'RMSProp'] %}
+                <option value="{{ name }}" {{ 'selected' if name == spec.training.optimizer }}>{{ name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="det-lr">Learning rate</label>
+              <input id="det-lr" name="lr" type="number" min="0" max="1" step="0.0001"
+                     value="{{ spec.training.lr }}">
+            </div>
+            <div class="field">
+              <label for="det-augment">Augmentation</label>
+              <select id="det-augment" name="augment">
+                {% for value, label in [('standard', 'YOLO defaults'), ('light', 'Light'), ('none', 'None')] %}
+                <option value="{{ value }}" {{ 'selected' if value == spec.training.augment }}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="det-conf">Confidence floor</label>
+              <input id="det-conf" name="conf" type="number" min="0.01" max="0.99" step="0.01"
+                     value="{{ spec.training.conf }}">
+            </div>
+            <div class="field">
+              <label for="det-iou">NMS IoU</label>
+              <input id="det-iou" name="iou" type="number" min="0.1" max="0.95" step="0.05"
+                     value="{{ spec.training.iou }}">
+            </div>
+          </div>
+        </section>
+
+      </aside>
+
+      <section class="studio-map" aria-label="Detector map">
+
+        <div class="map-bar">
+          <p class="map-bar-label" id="det-meta">{{ entry.name }} · detection · fixed graph</p>
+          <dl class="map-stats">
+            <div><dt>params</dt><dd>{{ graph.params_str }}</dd></div>
+            <div><dt>layers</dt><dd>{{ graph.layers }}</dd></div>
+            <div><dt>GFLOPs</dt><dd>{{ graph.gflops }}</dd></div>
+            <div><dt>COCO mAP50-95</dt><dd>{{ entry.map50_95 }}</dd></div>
+            <div><dt>CPU latency</dt><dd>{{ entry.cpu_ms }} ms</dd></div>
+            <div><dt>classes</dt><dd>{{ spec.classes }}</dd></div>
+            <div><dt>output</dt><dd>boxes</dd></div>
+          </dl>
+        </div>
+
+        <div class="map-notes">
+          <p class="map-note">
+            This machine has no CUDA device, so training runs on CPU. Keep the image
+            size and the dataset small enough for CPU time.
+          </p>
+          <p class="map-note">
+            Training fine-tunes Ultralytics {{ entry.name }} with the COCO-pretrained
+            {{ spec.architecture }}.pt weights in a separate worker process. The best
+            validation checkpoint is copied to this run and served by Inference.
+          </p>
+        </div>
+
+        <div class="map-scroll">
+          <div class="map-canvas det-layers"
+               aria-label="Layer map: {{ graph.layers }} layers, {{ graph.params_str }} parameters, output boxes">
+            <div class="det-stack">
+              <p class="stack-root">
+                input · <span id="det-input-shape">{{ graph.imgsz }}×{{ graph.imgsz }}×3</span>
+                → {{ spec.classes }} classes · {{ graph.layers }} layers · {{ graph.params_str }} params
+              </p>
+
+              {% for stage in graph.stages %}
+              <section class="det-stage" aria-label="{{ stage.name }}">
+                <p class="stack-stage{{ ' is-head' if stage.id == 'head' }}">
+                  <span>{{ stage.name }}</span>
+                  <span>{{ stage.blocks }} blocks · {{ stage.layers }} layers · {{ stage.params_str }} params</span>
+                </p>
+                <div class="det-layer-grid">
+                  {% for node in stage.nodes %}
+                  <article class="node node-stack det-node kind-{{ node.family }}"
+                           aria-label="Layer {{ node.index }} {{ node.type }}">
+                    <div class="node-head">
+                      <span class="node-index">{{ node.index }}</span>
+                      <span class="node-title">{{ node.type }}</span>
+                    </div>
+                    <p class="node-sub">{{ node.detail }}</p>
+                    <dl class="node-rows node-metrics">
+                      <div class="node-row">
+                        <dt>shape</dt>
+                        <dd class="det-shape"
+                            data-shape-kind="{{ node.shape_kind }}"
+                            {% if node.shape_kind == 'tensor' %}data-shape-c="{{ node.shape_c }}" data-shape-hw="{{ node.shape_side }}"
+                            {% else %}data-grid="{{ node.shape_grid | join(',') }}"{% endif %}>{{ node.shape_text }}</dd>
+                      </div>
+                      <div class="node-row"><dt>params</dt><dd>{{ node.params_str }}</dd></div>
+                      {% if node.branch %}
+                      <div class="node-row"><dt>from</dt><dd>{{ node.from_text }}</dd></div>
+                      {% endif %}
+                    </dl>
+                  </article>
+                  {% endfor %}
+                </div>
+              </section>
+              {% endfor %}
+
+              <div class="node node-output node-stack det-output">
+                <div class="node-head">
+                  <span class="node-index">out</span>
+                  <span class="node-title">Detections</span>
+                </div>
+                <dl class="node-rows">
+                  <div class="node-row">
+                    <dt>boxes</dt>
+                    <dd class="det-shape" data-shape-kind="boxes"
+                        data-grid="{{ detect.shape_grid | join(',') if detect else '' }}">{{ graph.output_text }}</dd>
+                  </div>
+                  <div class="node-row"><dt>classes</dt><dd>{{ spec.classes }}</dd></div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <ul class="legend" aria-label="Layer type key">
+          <li><span class="key kind-conv"></span>Convolution</li>
+          <li><span class="key kind-res"></span>CSP block (C3k2)</li>
+          <li><span class="key kind-act"></span>Attention (C2PSA)</li>
+          <li><span class="key kind-pool"></span>Pooling (SPPF)</li>
+          <li><span class="key kind-norm"></span>Resize / concat</li>
+          <li><span class="key kind-linear"></span>Detect head</li>
+        </ul>
+
+        <section class="stage-panel" aria-label="Stage budget">
+          <header class="stage-head">
+            <h2>Stage budget</h2>
+            <span class="stage-meta" id="det-stage-meta"
+                  data-rest="{{ graph.layers }} layers · {{ graph.params_str }} params">{{ graph.imgsz }} px · {{ graph.layers }} layers · {{ graph.params_str }} params</span>
+          </header>
+          <div class="stage-scroll">
+            <table class="stage-table">
+              <thead>
+                <tr>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Blocks</th>
+                  <th scope="col">Layers</th>
+                  <th scope="col">Output</th>
+                  <th scope="col">Params</th>
+                  <th scope="col">Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for stage in graph.stages %}
+                <tr>
+                  <th scope="row" class="stage-name">{{ stage.name }}</th>
+                  <td>{{ stage.blocks }}</td>
+                  <td>{{ stage.layers }}</td>
+                  {% if stage.id == 'head' %}
+                  <td>{{ stage.output }}</td>
+                  {% else %}
+                  <td class="det-shape" data-shape-kind="tensor"
+                      data-shape-c="{{ stage.nodes[-1].shape_c }}"
+                      data-shape-hw="{{ stage.nodes[-1].shape_side }}">{{ stage.output }}</td>
+                  {% endif %}
+                  <td>{{ stage.params_str }}</td>
+                  <td>
+                    <span class="stage-share"><i style="width: {{ stage.share }}%"></i></span>
+                    <span class="stage-pct">{{ stage.share }}%</span>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+    </div>
+  </form>
+
+  <form id="train-form" method="post"
+        action="{{ url_for('start_training', model_id=model.id) if model else '' }}" hidden></form>
+  {% if model %}
+  <form id="delete-form" method="post"
+        action="{{ url_for('delete_model', model_id=model.id) }}"
+        onsubmit="return confirm('Delete “{{ model.name }}” and its runs?')" hidden></form>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("det-form");
+  var status = document.getElementById("save-status");
+  if (!form) return;
+
+  function markDirty() {
+    if (!status) return;
+    status.setAttribute("data-state", "dirty");
+    status.textContent = "Unsaved changes";
+  }
+
+  var imgsz = document.getElementById("det-imgsz");
+
+  function syncShapes() {
+    if (!imgsz) return;
+    var size = parseInt(imgsz.value, 10);
+    if (!size || size < 32) return;
+    var k = size / 640;
+    var inputShape = document.getElementById("det-input-shape");
+    if (inputShape) inputShape.textContent = size + "×" + size + "×3";
+    var stageMeta = document.getElementById("det-stage-meta");
+    if (stageMeta) {
+      stageMeta.textContent = size + " px · " + (stageMeta.getAttribute("data-rest") || "");
+    }
+    document.querySelectorAll(".det-shape").forEach(function (node) {
+      if (node.getAttribute("data-shape-kind") === "tensor") {
+        var side = Math.max(1, Math.round(parseFloat(node.getAttribute("data-shape-hw")) * k));
+        node.textContent = node.getAttribute("data-shape-c") + "×" + side + "×" + side;
+      } else {
+        var grid = (node.getAttribute("data-grid") || "").split(",")
+          .filter(Boolean).map(Number);
+        if (!grid.length) return;
+        node.textContent = "boxes · " + grid.map(function (g) {
+          var s = Math.max(1, Math.round(g * k));
+          return s + "×" + s;
+        }).join(" · ");
+      }
+    });
+  }
+
+  if (imgsz) {
+    imgsz.addEventListener("input", syncShapes);
+    imgsz.addEventListener("change", syncShapes);
+  }
+
+  form.addEventListener("input", markDirty);
+  form.addEventListener("change", markDirty);
+
+  syncShapes();
+})();
+</script>
+{% endblock %}

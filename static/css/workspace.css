@@ -1,0 +1,823 @@
+/* QANN project workspace — one pipeline rail beside one working surface.
+   The rail is the map: Data (upload → datasets → preprocess) then Models
+   (models → train → evaluate → test). Type carries the structure; the accent
+   marks only the current step. */
+
+.workspace {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: clamp(24px, 3vw, 44px);
+  max-width: 1420px;
+  margin: 0 auto;
+  padding: 8px var(--pad) 0;
+  align-items: start;
+}
+
+.workspace-bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- rail ---------- */
+
+.ws-rail {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 22px 18px 24px 0;
+  border-right: 1px solid var(--edge);
+}
+
+.ws-project {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.ws-project-kicker {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 420;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ws-project-name {
+  display: block;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 640;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.ws-project-name:hover {
+  color: var(--ink-hover);
+}
+
+.ws-project-meta {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 20px;
+}
+
+.ws-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-group-title {
+  margin: 0 0 7px 10px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 450;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ws-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+  text-decoration: none;
+  transition: background 140ms ease-out, border-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.ws-step:hover {
+  background: var(--bg-raise);
+  color: var(--ink);
+}
+
+.ws-step.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-wash-strong);
+  color: var(--ink);
+}
+
+.ws-step-n {
+  flex: none;
+  width: 1.35rem;
+  font-family: var(--mono);
+  font-size: 0.63rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-step.is-active .ws-step-n {
+  color: var(--accent);
+}
+
+.ws-step-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-step-count {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-step.is-active .ws-step-count {
+  border-color: var(--accent-line);
+  color: var(--ink-2);
+}
+
+.ws-step-state {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-rail-note {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge-soft);
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* ---------- working surface ---------- */
+
+.ws-main {
+  min-width: 0;
+  padding-bottom: clamp(48px, 8vh, 88px);
+}
+
+/* Nested legacy pages drop their own page gutters inside the workspace. */
+.ws-main .dash-head {
+  max-width: none;
+  margin: 0;
+  padding: clamp(22px, 3.5vh, 36px) 0 0;
+}
+
+.ws-main .section {
+  max-width: none;
+  margin: 0;
+  padding: clamp(28px, 4vh, 40px) 0 0;
+}
+
+.ws-main .section:last-of-type {
+  padding-bottom: 0;
+}
+
+.ws-main .flash {
+  max-width: none;
+  margin: 12px 0 0;
+}
+
+.ws-main .studio-head {
+  max-width: none;
+  margin: 0;
+  padding: clamp(18px, 3vh, 30px) 0 0;
+}
+
+.ws-main .studio-shell {
+  max-width: none;
+  margin: 0;
+  padding: 22px 0 40px;
+}
+
+.ws-main .studio-save-error {
+  max-width: none;
+}
+
+.ws-main .train {
+  max-width: none;
+  margin: 0;
+  padding: clamp(18px, 3vh, 30px) 0 56px;
+}
+
+.ws-main .infer {
+  max-width: none;
+  margin: 0;
+  padding: clamp(18px, 3vh, 30px) 0 56px;
+}
+
+.ws-main #results {
+  scroll-margin-top: 24px;
+}
+
+/* ---------- page header ---------- */
+
+.ws-page {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(24px, 4vh, 38px);
+  padding-top: clamp(22px, 3.5vh, 36px);
+}
+
+.ws-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 32px;
+}
+
+.ws-page-intro {
+  min-width: 0;
+}
+
+.ws-page h1 {
+  font-size: clamp(1.75rem, 1.25rem + 1.8vw, 2.6rem);
+  overflow-wrap: anywhere;
+}
+
+/* The trail carries the path only — the page's own h1 is the leaf. Project
+   names keep their casing: they are data, not labels. */
+.ws-crumb {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.ws-crumb-here {
+  color: var(--ink-2);
+}
+
+.ws-crumb a {
+  color: var(--ink-2);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.ws-crumb a:hover {
+  color: var(--ink);
+}
+
+.ws-crumb-sep {
+  padding: 0 7px;
+  color: var(--muted-zero);
+}
+
+.ws-page-sub {
+  max-width: 74ch;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+
+.ws-page .flash {
+  margin: 0;
+}
+
+.ws-main .flash.flash-dismissing,
+.ws-page .flash.flash-dismissing {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  border-width: 0;
+}
+
+.ws-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px clamp(20px, 3vw, 38px);
+  margin: 0;
+  font-family: var(--mono);
+}
+
+.ws-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-stats dt {
+  font-size: 0.66rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ws-stats dd {
+  margin: 0;
+  font-size: 1.3rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- sections ---------- */
+
+.ws-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--edge);
+}
+
+.ws-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+
+.ws-section h2 {
+  max-width: none;
+  font-size: 1.05rem;
+  font-weight: 620;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+  letter-spacing: -0.01em;
+}
+
+.ws-section-lead {
+  max-width: 78ch;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+.ws-section-link {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-2);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.ws-section-link:hover {
+  color: var(--ink);
+}
+
+.ws-section-note {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 44px);
+}
+
+.ws-hint {
+  max-width: 68ch;
+  font-size: 0.9rem;
+  color: var(--ink-3);
+}
+
+/* ---------- pipeline list (overview) ---------- */
+
+.pipe-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--edge-soft);
+}
+
+.pipe-step {
+  border-bottom: 1px solid var(--edge-soft);
+}
+
+.pipe-step > a {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 13px 12px 13px 2px;
+  color: inherit;
+  text-decoration: none;
+  transition: background 140ms ease-out;
+}
+
+.pipe-step > a:hover {
+  background: var(--bg-raise);
+}
+
+.pipe-n {
+  align-self: start;
+  padding-top: 1px;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pipe-step[data-state="done"] .pipe-n {
+  color: var(--data-good);
+}
+
+.pipe-step[data-state="active"] .pipe-n,
+.pipe-step[data-state="next"] .pipe-n {
+  color: var(--accent);
+}
+
+.pipe-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pipe-name {
+  color: var(--ink);
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.pipe-detail {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pipe-state {
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.61rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.pipe-step[data-state="done"] .pipe-state {
+  border-color: var(--good-line);
+  color: var(--data-good);
+}
+
+.pipe-step[data-state="active"] .pipe-state,
+.pipe-step[data-state="next"] .pipe-state {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+/* ---------- rows ---------- */
+
+.ws-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 18px;
+  align-items: center;
+  padding: 13px 0;
+  border-top: 1px solid var(--edge-soft);
+}
+
+.ws-row:last-child {
+  border-bottom: 1px solid var(--edge-soft);
+}
+
+.ws-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ws-row-name {
+  color: var(--ink);
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-row-name:hover {
+  color: var(--ink-hover);
+  text-decoration-color: var(--ink-3);
+}
+
+.ws-row-sub {
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.ws-row-meta {
+  justify-self: end;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ws-row-actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-row-action {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--ink-2);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.ws-row-action:hover {
+  color: var(--ink);
+}
+
+.ws-inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.badge-warn {
+  border-color: var(--warm-line);
+  color: var(--data-warm);
+}
+
+/* ---------- dataset picker ---------- */
+
+.ws-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-picker a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  text-decoration: none;
+  transition: border-color 140ms ease-out, background 140ms ease-out;
+}
+
+.ws-picker a:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.ws-picker a.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-wash-strong);
+  color: var(--ink);
+}
+
+.ws-picker-state {
+  font-size: 0.62rem;
+  color: var(--ink-3);
+}
+
+.ws-picker a.is-active .ws-picker-state {
+  color: var(--accent);
+}
+
+/* ---------- forms ---------- */
+
+.ws-form {
+  padding: 18px;
+}
+
+.ws-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  width: 100%;
+}
+
+.ws-form-actions .image-note {
+  flex: 1 1 280px;
+  max-width: 62ch;
+}
+
+.ws-next {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--edge-soft);
+}
+
+.ws-next li {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--edge-soft);
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+.ws-next-n {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ink-3);
+  padding-top: 3px;
+}
+
+.ws-next a {
+  color: var(--ink);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.empty-state .btn {
+  margin-top: 4px;
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1080px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--edge);
+    padding: 18px 0 20px;
+  }
+
+  .ws-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 30px;
+    padding-top: 16px;
+  }
+
+  .ws-rail-note {
+    display: none;
+  }
+
+  .ws-main .section {
+    padding-top: clamp(24px, 3.5vh, 34px);
+  }
+}
+
+@media (max-width: 960px) {
+  .ws-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone: two columns keep the seven steps to four short rows; a single column
+   put a full screen of navigation above every page's h1. */
+@media (max-width: 640px) {
+  .ws-nav {
+    gap: 14px 16px;
+    padding-top: 14px;
+  }
+
+  .ws-step {
+    gap: 7px;
+    padding: 6px 8px;
+  }
+
+  .ws-step-n {
+    width: 1.15rem;
+  }
+
+  .ws-project {
+    padding-bottom: 14px;
+  }
+
+  .ws-page-head {
+    align-items: flex-start;
+  }
+
+  .ws-stats {
+    width: 100%;
+  }
+
+  .pipe-step > a {
+    grid-template-columns: 1.9rem minmax(0, 1fr);
+  }
+
+  .pipe-state {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .ws-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ws-row-actions {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-step,
+  .pipe-step > a,
+  .ws-picker a {
+    transition: none;
+  }
+}
+
+/* Upload contract — the dataset format the project's model accepts. */
+.upload-contract {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  background: var(--surface-raised);
+  border: 1px solid var(--edge-soft);
+  border-radius: var(--radius);
+}
+
+.upload-contract-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+}
+
+.upload-contract-tag {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.upload-contract .section-lead {
+  margin: 0;
+}
+
+.upload-rules {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.upload-rules li::marker {
+  color: var(--ink-3);
+}
+
+.upload-reject {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}

@@ -1,0 +1,89 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Models · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Models</h1>
+      <p class="ws-page-sub">
+        A model binds to one frozen dataset version. That version sets the input
+        shape or sequence length, vocabulary, channels and class order, and the link
+        is permanent — create a new model to train on another version.
+      </p>
+    </div>
+    {% if counts.versions %}
+    <a class="btn btn-primary" href="{{ url_for('project_model_new', project_id=project.id) }}">New model</a>
+    {% endif %}
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if pipeline.models %}
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <h2>{{ counts.models }} model{{ '' if counts.models == 1 else 's' }}</h2>
+      <span class="ws-section-note">each bound to a frozen version</span>
+    </div>
+
+    <ul class="ws-rows">
+      {% for m in pipeline.models %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('project_model', project_id=project.id, model_id=m.id) }}">{{ m.name }}</a>
+          <span class="ws-row-sub">
+            {{ m.arch_label }} · {{ m.version_name or 'No version' }} · {{ m.meta_label }}
+            · {{ m.updated_str }}
+          </span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if m.version_ready else 'badge-new' }}">
+          {{ m.version_label or '—' }}{{ ' ready' if m.version_ready else ' missing' }}
+        </span>
+        <span class="ws-row-actions">
+          <a class="ws-row-action" href="{{ url_for('project_train', project_id=project.id) }}">Train</a>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% elif counts.versions %}
+  <div class="empty-state">
+    {% if project.engine == 'yolo' %}
+    <p><strong>No detector yet.</strong> Open the {{ project.model_name or 'YOLO26' }} setup
+    on one of this project's frozen versions — it shows the model's layers and takes
+    the image size and training budget.</p>
+    {% else %}
+    <p><strong>No model yet.</strong> Open the studio on one of this project's frozen
+    versions — it builds the architecture this project chose when it was created.</p>
+    {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('project_model_new', project_id=project.id) }}">New model</a>
+  </div>
+
+  {% else %}
+  <div class="empty-state">
+    {% if pipeline.datasets %}
+    <p><strong>No frozen version to build on.</strong> Preprocess one of this project's
+    datasets — choosing its preprocessing settings freezes version 1.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_preprocess', project_id=project.id) }}">Freeze a version</a>
+    {% else %}
+    <p><strong>No dataset to build on.</strong> Upload a dataset and freeze its
+    preprocessing version before assembling a model.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_upload', project_id=project.id) }}">Upload data</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

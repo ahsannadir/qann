@@ -1,0 +1,70 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Test · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Test</h1>
+      <p class="ws-page-sub">
+        A finished run carries a checkpoint whose contract travels with it.
+        {% if project.modality == 'text' %}
+        Type text and it is tokenized exactly as the training set was, then scored
+        by the best-validation weights.
+        {% else %}
+        Send an image and it is processed exactly as the training set was, then
+        scored by the best-validation weights.
+        {% endif %}
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if pipeline.completed %}
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <h2>{{ counts.completed }} checkpoint{{ '' if counts.completed == 1 else 's' }} ready</h2>
+      <span class="ws-section-note">from completed runs</span>
+    </div>
+
+    <ul class="ws-rows">
+      {% for r in pipeline.completed %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('run_predict', run_id=r.id) }}">
+            run {{ '%03d'|format(r.id) }} · {{ r.model_name }}
+          </a>
+          <span class="ws-row-sub">
+            {{ r.dataset_name }} · {{ r.created_str }}
+            {% if r.primary_value is not none %} · {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}{% endif %}
+          </span>
+        </span>
+        <span class="badge badge-prepared">checkpoint</span>
+        <a class="ws-row-action" href="{{ url_for('run_predict', run_id=r.id) }}">{{ 'Detect objects' if project.engine == 'yolo' else ('Classify text' if project.engine == 'text' else 'Classify an image') }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% else %}
+  <div class="empty-state">
+    <p><strong>No checkpoint to test.</strong> Inference unlocks when a training run
+    completes and saves its best-validation weights.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_train', project_id=project.id) }}">Go to training</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

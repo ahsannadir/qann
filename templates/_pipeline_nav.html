@@ -1,0 +1,82 @@
+<aside class="ws-rail" aria-label="Project pipeline">
+  <div class="ws-project">
+    <p class="ws-project-kicker">Project</p>
+    <a class="ws-project-name" href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+    <p class="ws-project-meta">
+      {{ project.task_label }} · created {{ project.created_str }}
+    </p>
+  </div>
+
+  <nav class="ws-nav">
+    <div class="ws-group">
+      <p class="ws-group-title">Data</p>
+
+      <a class="ws-step{{ ' is-active' if active == 'upload' }}"
+         href="{{ url_for('project_upload', project_id=project.id) }}"
+         {% if active == 'upload' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">01</span>
+        <span class="ws-step-label">Upload</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'datasets' }}"
+         href="{{ url_for('project_datasets', project_id=project.id) }}"
+         {% if active == 'datasets' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">02</span>
+        <span class="ws-step-label">Datasets</span>
+        <span class="ws-step-count">{{ counts.datasets }}</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'preprocess' }}"
+         href="{{ url_for('project_preprocess', project_id=project.id) }}"
+         {% if active == 'preprocess' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">03</span>
+        <span class="ws-step-label">Preprocess</span>
+        <span class="ws-step-state">{{ counts.versions }} v</span>
+      </a>
+    </div>
+
+    <div class="ws-group">
+      <p class="ws-group-title">Models</p>
+
+      <a class="ws-step{{ ' is-active' if active == 'models' }}"
+         href="{{ url_for('project_models', project_id=project.id) }}"
+         {% if active == 'models' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">04</span>
+        <span class="ws-step-label">Models</span>
+        <span class="ws-step-count">{{ counts.models }}</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'train' }}"
+         href="{{ url_for('project_train', project_id=project.id) }}"
+         {% if active == 'train' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">05</span>
+        <span class="ws-step-label">Train</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'evaluate' }}"
+         href="{{ url_for('project_evaluate', project_id=project.id) }}"
+         {% if active == 'evaluate' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">06</span>
+        <span class="ws-step-label">Evaluate</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'test' }}"
+         href="{{ url_for('project_test', project_id=project.id) }}"
+         {% if active == 'test' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">07</span>
+        <span class="ws-step-label">Test</span>
+      </a>
+
+      <a class="ws-step{{ ' is-active' if active == 'inference' }}"
+         href="{{ url_for('project_inference', project_id=project.id) }}"
+         {% if active == 'inference' %}aria-current="page"{% endif %}>
+        <span class="ws-step-n">08</span>
+        <span class="ws-step-label">Inference</span>
+      </a>
+    </div>
+  </nav>
+
+  <p class="ws-rail-note">
+    One direction: data → pipeline → model → run → checkpoint.
+  </p>
+</aside>

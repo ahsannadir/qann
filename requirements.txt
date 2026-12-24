@@ -1,0 +1,19 @@
+# QANN — web app and training engines
+
+# Web app
+Flask==3.1.3
+
+# Data handling and image preprocessing
+numpy==2.5.4
+pandas==3.1.0
+pillow==13.0.0
+
+# Image classification engine (torch is CPU-only in the dev environment)
+torch==2.15.0
+torchvision==0.29.2
+
+# Text classification engine (BERT fine-tuning)
+transformers==5.27.1
+
+# Object detection engine (YOLO26)
+ultralytics==8.4.218

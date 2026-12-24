@@ -1,0 +1,237 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Preprocess · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Preprocess</h1>
+      <p class="ws-page-sub">
+        Generating a version freezes a dataset's preprocessing, split and class order.
+        Versions never change: new settings create v{{ next_number or '2' }}, while
+        models built on earlier versions keep the exact recipe they trained with.
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if not pipeline.datasets %}
+  <div class="empty-state">
+    <p><strong>Nothing to preprocess yet.</strong> Upload a dataset first; its
+    profile decides which pipeline is offered here.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_upload', project_id=project.id) }}">Upload data</a>
+  </div>
+
+  {% else %}
+
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <h2>Dataset</h2>
+      <span class="ws-section-note">{{ counts.versions }} version{{ '' if counts.versions == 1 else 's' }} frozen</span>
+    </div>
+    <nav class="ws-picker" aria-label="Datasets in this project">
+      {% for d in pipeline.datasets %}
+      <a href="{{ url_for('project_preprocess', project_id=project.id, dataset=d.id) }}"
+         class="{{ 'is-active' if selected and d.id == selected.id }}"
+         {% if selected and d.id == selected.id %}aria-current="page"{% endif %}>
+        {{ d.name }}
+        <span class="ws-picker-state">{{ d.n_versions }} v</span>
+      </a>
+      {% endfor %}
+    </nav>
+  </section>
+
+  {% if selected %}
+  {% set latest = versions[0] if versions else None %}
+  {% set p = latest.stats if latest else None %}
+
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <div>
+        <h2>{{ selected.name }}</h2>
+        <p class="ws-section-lead">{{ selected.kind_label }} · {{ selected.summary }} · split {{ selected.split_str }}</p>
+      </div>
+      <a class="ws-section-link" href="{{ url_for('dataset_detail', dataset_id=selected.id) }}">Open dataset →</a>
+    </div>
+
+    {% if versions %}
+    <ul class="ws-rows">
+      {% for v in versions %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <span class="ws-row-name">{{ v.label }} <span class="mono">· frozen {{ v.created_str }}</span></span>
+          <span class="ws-row-sub">
+            {% if v.stats.imgsz %}imgsz {{ v.stats.imgsz }} · {{ v.stats.augment|default('standard') }} aug{% endif %}
+            {% if v.stats.resize %}resize {{ v.stats.resize }} · {{ v.stats.normalize }}{% if v.stats.augmentation %} · aug {{ v.stats.augmentation | join(', ') }}{% endif %}{% endif %}
+            {% if v.stats.rows_before is defined %}rows {{ v.stats.rows_before }} → {{ v.stats.rows_after }} · cols {{ v.stats.cols_before }} → {{ v.stats.cols_after }}{% endif %}
+            {% if v.stats.kind == 'text' %}
+            max {{ v.stats.max_length }} tokens · vocab {{ '{:,}'.format(v.stats.vocab_size or 0) }} · lowercase {{ 'on' if v.stats.lowercase else 'off' }}
+            {% elif v.stats.lines is defined %}lines {{ v.stats.lines }}{% endif %}
+            · train {{ v.counts.train or 0 }} / val {{ v.counts.val or 0 }} / test {{ v.counts.test or 0 }}
+            {% if v.class_count %} · {{ v.class_count }} classes{% endif %}
+          </span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if v.ready else 'badge-warn' }}">{{ 'frozen' if v.ready else 'missing files' }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ws-hint">No version yet. The form below freezes v{{ next_number }} of this dataset.</p>
+    {% endif %}
+  </section>
+
+  {% if selected.kind == 'image_train_test' %}
+  {% set aug_on = p.augmentation if p and p.augmentation else ['horizontal flip'] %}
+  {% set norm = p.normalize if p and p.normalize else 'min-max 0–1' %}
+  {% set rw = p.resize.split('×')[0] if p and p.resize else 64 %}
+  {% set rh = p.resize.split('×')[1] if p and p.resize else 64 %}
+
+  <form class="prep-form image-form ws-form" action="{{ url_for('prepare_dataset', dataset_id=selected.id) }}" method="post">
+    <fieldset>
+      <legend>Freeze v{{ next_number }} · image pipeline</legend>
+
+      <div class="image-step">
+        <span class="image-step-name">Resize</span>
+        <label class="inline">W <input class="num-input" type="number" name="resize_width" value="{{ rw }}" min="8" max="1024" required></label>
+        <label class="inline">H <input class="num-input" type="number" name="resize_height" value="{{ rh }}" min="8" max="1024" required></label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Standardize / Normalize</span>
+        <label class="inline"><input type="radio" name="normalize" value="minmax" {{ 'checked' if norm != 'per-channel μ/σ' and norm != 'none' }}> Min-max 0–1</label>
+        <label class="inline"><input type="radio" name="normalize" value="standard" {{ 'checked' if norm == 'per-channel μ/σ' }}> Standardize μ/σ</label>
+        <label class="inline"><input type="radio" name="normalize" value="none" {{ 'checked' if norm == 'none' }}> None</label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Augment</span>
+        <label class="inline"><input type="checkbox" name="aug_fliph" value="1" {{ 'checked' if 'horizontal flip' in aug_on }}> Horizontal flip</label>
+        <label class="inline"><input type="checkbox" name="aug_rot15" value="1" {{ 'checked' if 'rotate ±15°' in aug_on }}> Rotate ±15°</label>
+        <label class="inline"><input type="checkbox" name="aug_shift10" value="1" {{ 'checked' if 'shift ±10%' in aug_on }}> Shift ±10%</label>
+      </div>
+    </fieldset>
+
+    <div class="ws-form-actions">
+      <button class="btn btn-primary" type="submit">Freeze version {{ next_number }}</button>
+      <p class="image-note">Standardize μ/σ are computed here from a train-split sample; resize, normalization and augmentation are stored with this version and applied by the trainer.</p>
+    </div>
+  </form>
+
+  {% elif selected.kind == 'tabular' %}
+  {% set chosen = p.steps if p and p.steps else ['impute', 'minmax', 'onehot'] %}
+
+  <form class="prep-form ws-form" action="{{ url_for('prepare_dataset', dataset_id=selected.id) }}" method="post">
+    <fieldset>
+      <legend>Freeze v{{ next_number }} · tabular pipeline</legend>
+      <label><input type="checkbox" name="impute" value="1" {{ 'checked' if 'impute' in chosen }}> Impute missing (mean / mode)</label>
+      <label><input type="checkbox" name="minmax" value="1" {{ 'checked' if 'minmax' in chosen }}> Normalize numeric (0 – 1)</label>
+      <label><input type="checkbox" name="onehot" value="1" {{ 'checked' if 'onehot' in chosen }}> One-hot encode (≤ 12 values)</label>
+      <label><input type="checkbox" name="drop_missing" value="1" {{ 'checked' if 'drop_missing' in chosen }}> Drop rows with missing values</label>
+    </fieldset>
+    <div class="ws-form-actions">
+      <button class="btn btn-primary" type="submit">Freeze version {{ next_number }}</button>
+      <p class="image-note">The cleaned CSV and its scaler/encoder metadata are written into the version, so inference reuses the same ranges.</p>
+    </div>
+  </form>
+
+  {% elif selected.kind == 'detection_yolo' %}
+  {% set det_imgsz = p.imgsz if p and p.imgsz else 640 %}
+  {% set det_aug = p.augment if p and p.augment else 'standard' %}
+
+  <form class="prep-form ws-form" action="{{ url_for('prepare_dataset', dataset_id=selected.id) }}" method="post">
+    <fieldset>
+      <legend>Freeze v{{ next_number }} · YOLO pipeline</legend>
+
+      <div class="image-step">
+        <span class="image-step-name">Image size</span>
+        <label class="inline">imgsz <input class="num-input" type="number" name="imgsz"
+          value="{{ det_imgsz }}" min="64" max="1280" step="32" required></label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Augment</span>
+        <label class="inline"><input type="radio" name="augment" value="standard" {{ 'checked' if det_aug == 'standard' }}> YOLO defaults</label>
+        <label class="inline"><input type="radio" name="augment" value="light" {{ 'checked' if det_aug == 'light' }}> Light</label>
+        <label class="inline"><input type="radio" name="augment" value="none" {{ 'checked' if det_aug == 'none' }}> None</label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Hold back</span>
+        <label class="inline">val % <input class="num-input" type="number" name="val_pct"
+          value="{{ p.val_pct|default(15) if p and p.val_pct is defined else 15 }}" min="5" max="40" step="1"></label>
+      </div>
+    </fieldset>
+    <div class="ws-form-actions">
+      <button class="btn btn-primary" type="submit">Freeze version {{ next_number }}</button>
+      <p class="image-note">The archive is extracted into this version as
+      <span class="mono">images/</span> and <span class="mono">labels/</span> trees plus a
+      generated <span class="mono">data.yaml</span>. With no val folder, the percentage
+      above is carved from train deterministically.</p>
+    </div>
+  </form>
+
+  {% elif selected.kind == 'text' %}
+  {% set text_max = p.max_length if p and p.max_length else 128 %}
+  {% set text_vocab = p.vocab_limit if p and p.vocab_limit else 30000 %}
+  {% set text_freq = p.min_freq if p and p.min_freq else 1 %}
+  {% set text_lower = p.lowercase if p and p.lowercase is defined else true %}
+  <form class="prep-form ws-form" action="{{ url_for('prepare_dataset', dataset_id=selected.id) }}" method="post">
+    <fieldset>
+      <legend>Freeze v{{ next_number }} · text pipeline</legend>
+
+      <div class="image-step">
+        <span class="image-step-name">Tokenization</span>
+        <label class="inline">max length
+          <input class="num-input" type="number" name="max_length" value="{{ text_max }}"
+                 min="8" max="512" step="1" required>
+        </label>
+        <label class="inline">vocab size
+          <input class="num-input" type="number" name="vocab_size" value="{{ text_vocab }}"
+                 min="100" max="50000" step="100" required>
+        </label>
+        <label class="inline">min frequency
+          <input class="num-input" type="number" name="min_freq" value="{{ text_freq }}"
+                 min="1" max="100" step="1" required>
+        </label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Case</span>
+        <label class="inline"><input type="checkbox" name="lowercase" value="1"
+          {{ 'checked' if text_lower }}> Lowercase tokens</label>
+      </div>
+    </fieldset>
+    <div class="ws-form-actions">
+      <button class="btn btn-primary" type="submit">Freeze version {{ next_number }}</button>
+      <p class="image-note">This version fixes the stratified train/validation/test splits,
+      class order, vocabulary and maximum sequence length. RNN models embed from the
+      frozen vocabulary and lowercase setting; BERT uses its own uncased WordPiece
+      tokenizer with the same maximum length.</p>
+    </div>
+  </form>
+
+  {% else %}
+  <div class="empty-state">
+    <p><strong>This archive has no versionable layout.</strong> Package image data as
+    <span class="mono">train/&lt;class&gt;/img.png</span> with <span class="mono">test/</span>
+    and/or <span class="mono">val/</span> folders alongside, then upload it again.</p>
+  </div>
+  {% endif %}
+
+  {% endif %}
+  {% endif %}
+</div>
+
+{% endblock %}

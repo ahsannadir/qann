@@ -1,0 +1,170 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - {{ project.name }}{% endblock %}
+
+{# The overview is already the destination of the rail's CTA; a "Project
+   overview" button here would link to the page it sits on. #}
+{% block topcta %}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb"><a href="{{ url_for('dashboard') }}">Projects</a><span class="ws-crumb-sep">/</span><span class="ws-crumb-here" aria-current="page">{{ project.name }}</span></p>
+      <h1>{{ project.name }}</h1>
+      <p class="ws-page-sub">
+        <span class="badge badge-strong">{{ project.task_label }}</span>
+        {% if project.model_name %}<span class="badge">{{ project.model_name }}</span>{% endif %}
+        created {{ project.created_str }}
+      </p>
+    </div>
+    <dl class="ws-stats">
+      <div><dt>Datasets</dt><dd>{{ counts.datasets }}</dd></div>
+      <div><dt>Models</dt><dd>{{ counts.models }}</dd></div>
+      <div><dt>Runs</dt><dd>{{ counts.runs }}</dd></div>
+      <div><dt>Stored</dt><dd>{{ stored_str }}</dd></div>
+    </dl>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="ws-section" aria-labelledby="pipeline-title">
+    <div class="ws-section-head">
+      <div>
+        <h2 id="pipeline-title">Pipeline</h2>
+        <p class="ws-section-lead">
+          Every step reads the one before it. Upload once, freeze its preprocessing
+          as a version, bind a model to that version, train, then read the held-out
+          metrics and test the checkpoint.
+        </p>
+      </div>
+    </div>
+
+    <ol class="pipe-list">
+      {% for step in steps %}
+      <li class="pipe-step" data-state="{{ step.state }}">
+        <a href="{{ step.href }}">
+          <span class="pipe-n">{{ '%02d'|format(loop.index) }}</span>
+          <span class="pipe-body">
+            <span class="pipe-name">{{ step.name }}</span>
+            <span class="pipe-detail">{{ step.detail }}</span>
+          </span>
+          <span class="pipe-state">{{ step.label }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <section class="ws-section" aria-labelledby="datasets-title">
+    <div class="ws-section-head">
+      <h2 id="datasets-title">Datasets</h2>
+      <a class="ws-section-link" href="{{ url_for('project_datasets', project_id=project.id) }}">View all →</a>
+    </div>
+
+    {% if pipeline.datasets %}
+    <ul class="ws-rows">
+      {% for d in pipeline.datasets[:5] %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('dataset_detail', dataset_id=d.id) }}">{{ d.name }}</a>
+          <span class="ws-row-sub">{{ d.kind_label }} · {{ d.summary }}</span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if d.n_versions else 'badge-new' }}">{{ d.n_versions }} version{{ '' if d.n_versions == 1 else 's' }}</span>
+        <a class="ws-row-action" href="{{ url_for('project_preprocess', project_id=project.id, dataset=d.id) }}">
+          {{ 'New version' if d.n_versions else 'Freeze version' }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+      <p><strong>No datasets yet.</strong>
+        {% if project.engine == 'yolo' %}
+        Upload a YOLO ZIP laid out as <span class="mono">images/train/</span> and
+        <span class="mono">labels/train/</span>.
+        {% elif project.modality == 'text' %}
+        Upload a labelled <span class="mono">.csv</span>, <span class="mono">.tsv</span>,
+        <span class="mono">label&lt;TAB&gt;text .txt</span> file or a ZIP of
+        <span class="mono">train/&lt;class&gt;/*.txt</span> folders.
+        {% else %}
+        Upload an image ZIP laid out as <span class="mono">train/&lt;class&gt;/</span>.
+        {% endif %}
+      </p>
+      <a class="btn btn-primary" href="{{ url_for('project_upload', project_id=project.id) }}">Upload data</a>
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="ws-columns">
+    <section class="ws-section" aria-labelledby="models-title">
+      <div class="ws-section-head">
+        <h2 id="models-title">Models</h2>
+        <a class="ws-section-link" href="{{ url_for('project_models', project_id=project.id) }}">View all →</a>
+      </div>
+
+      {% if pipeline.models %}
+      <ul class="ws-rows">
+        {% for m in pipeline.models[:4] %}
+        <li class="ws-row">
+          <span class="ws-row-main">
+            <a class="ws-row-name" href="{{ url_for('project_model', project_id=project.id, model_id=m.id) }}">{{ m.name }}</a>
+            <span class="ws-row-sub">{{ m.version_name or 'No version' }} · {{ m.meta_label }}</span>
+          </span>
+          <span class="ws-row-meta">{{ m.updated_str }}</span>
+          <a class="ws-row-action" href="{{ url_for('project_train', project_id=project.id) }}">Train</a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ws-hint">
+        {% if project.engine == 'yolo' %}
+        No detector bound to this project yet. Freeze a dataset version, then build a
+        YOLO26 model on it.
+        {% elif project.modality == 'text' %}
+        No text model bound to this project yet. Freeze a dataset version, then build
+        {{ project.model_name or 'an RNN or BERT model' }} on it.
+        {% else %}
+        No model bound to this project yet. Freeze a dataset version, then build a model on it.
+        {% endif %}
+      </p>
+      {% if project.modality in ('image', 'text') and counts.versions %}
+      <a class="ws-row-action" href="{{ url_for('project_model_new', project_id=project.id) }}">New model →</a>
+      {% endif %}
+      {% endif %}
+    </section>
+
+    <section class="ws-section" aria-labelledby="runs-title">
+      <div class="ws-section-head">
+        <h2 id="runs-title">Runs</h2>
+        <a class="ws-section-link" href="{{ url_for('project_train', project_id=project.id) }}">All runs →</a>
+      </div>
+
+      {% if pipeline.runs %}
+      <ul class="ws-rows">
+        {% for r in pipeline.runs[:4] %}
+        <li class="ws-row">
+          <span class="ws-row-main">
+            <a class="ws-row-name" href="{{ url_for('run_page', run_id=r.id) }}">run {{ '%03d'|format(r.id) }} · {{ r.model_name }}</a>
+            <span class="ws-row-sub">{{ r.created_str }} · {{ r.dataset_name }}</span>
+          </span>
+          <span class="badge {{ 'badge-prepared' if r.status == 'completed' else ('badge-warn' if r.status == 'failed' else 'badge-new') }}">{{ r.status }}</span>
+          <span class="ws-row-meta">
+            {% if r.primary_value is not none %}{{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}{% else %}—{% endif %}
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ws-hint">No runs yet. Training starts from a model bound to a frozen dataset version.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% endblock %}

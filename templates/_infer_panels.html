@@ -1,0 +1,63 @@
+{% if ready and description %}
+<div class="infer-shell">
+
+  <section class="infer-panel" aria-labelledby="infer-image-title">
+    <header class="panel-head">
+      <h2 id="infer-image-title">Input</h2>
+      <p class="panel-note">png · jpg · webp · bmp</p>
+    </header>
+
+    <label class="dropzone" id="dropzone" for="infer-file">
+      <input id="infer-file" class="visually-hidden" type="file"
+             accept="image/png,image/jpeg,image/webp,image/bmp">
+      <img class="dropzone-preview" id="infer-preview" alt="Selected image" hidden>
+      <span class="dropzone-prompt" id="dropzone-prompt">
+        <span class="dropzone-title">Drop an image</span>
+        <span class="dropzone-sub">or choose a file from your machine</span>
+      </span>
+    </label>
+
+    <div class="infer-tools">
+      <button class="btn btn-ghost btn-sm" id="sample-image" type="button">Try a test image</button>
+      <p class="infer-truth" id="infer-truth" hidden></p>
+    </div>
+  </section>
+
+  <section class="infer-panel" aria-labelledby="infer-prediction-title" aria-live="polite">
+    <header class="panel-head">
+      <h2 id="infer-prediction-title">Prediction</h2>
+      <p class="panel-note" id="infer-state">waiting for an image</p>
+    </header>
+
+    <div class="infer-empty" id="infer-empty">
+      <p>
+        The checkpoint resizes the image to {{ description.width }}×{{ description.height }}
+        and applies the run's {{ description.normalize }} normalization before scoring.
+      </p>
+      <p class="infer-empty-classes">
+        Classes: {{ description.classes[:12]|join(' · ') }}{% if description.classes|length > 12 %} · +{{ description.classes|length - 12 }} more{% endif %}
+      </p>
+    </div>
+
+    <div class="infer-result" id="infer-result" hidden>
+      <p class="infer-label">predicted class</p>
+      <p class="infer-class" id="infer-class">—</p>
+      <p class="infer-confidence">
+        <span id="infer-confidence">—</span> confidence
+      </p>
+      <ul class="prob-list" id="prob-list" aria-label="Class probabilities"></ul>
+    </div>
+
+    <p class="infer-error" id="infer-error" role="alert" hidden></p>
+  </section>
+
+</div>
+{% else %}
+<div class="infer-blocked">
+  <p>
+    <strong>No checkpoint yet.</strong> This run has not finished training, so there is
+    nothing to load. Predictions appear once the final epoch has saved.
+  </p>
+  <a class="btn btn-ghost" href="{{ url_for('run_page', run_id=run.id) }}">Back to the run</a>
+</div>
+{% endif %}

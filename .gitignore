@@ -1,0 +1,49 @@
+# Runtime data: uploads, frozen versions, runs, SQLite DB, model weights
+data/
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+credentials.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Model checkpoints and exports (also caught by data/, kept for stray files)
+*.pt
+*.pth
+*.onnx
+*.ckpt
+
+# Colab / notebook training work directory
+qann_job/
+
+# Cloudflare / cf local state
+.wrangler/
+.cloudflare/
+node_modules/
+
+# Tool and editor state
+.freebuff/
+.cloud-attachments/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated Worker bundle sources (scripts/stage_worker.py) and vendored packages
+worker/*.py
+!worker/worker.py
+worker/qann_app/
+python_modules/
+.venv-workers/
+pylock.toml

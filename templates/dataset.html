@@ -1,0 +1,439 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - {{ dataset.name }}{% endblock %}
+
+{% block workspace %}
+
+<section class="dash-head ds-head">
+  <div class="dash-intro">
+    <p class="ds-crumb">
+      {% if project %}<a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>{% else %}No project{% endif %}
+      <span class="ds-crumb-sep">/</span> dataset
+    </p>
+    <h1>{{ dataset.name }}</h1>
+    <p class="dash-sub">
+      <span class="badge badge-strong">{{ dataset.kind_label }}</span>
+      <span class="badge {{ 'badge-prepared' if dataset.n_versions else 'badge-new' }}">{{ dataset.n_versions }} frozen version{{ '' if dataset.n_versions == 1 else 's' }}</span>
+      uploaded {{ dataset.created_str }} · {{ dataset.size_str }} · {{ dataset.filename }}
+    </p>
+  </div>
+  <dl class="dash-stats">
+    {% if dataset.kind == 'image_train_test' %}
+    <div><dt>Images</dt><dd>{{ '{:,}'.format(total_images) }}</dd></div>
+    <div><dt>Classes</dt><dd>{{ dataset.profile.n_classes }}</dd></div>
+    {% elif dataset.kind == 'detection_yolo' %}
+    <div><dt>Images</dt><dd>{{ '{:,}'.format(total_images) }}</dd></div>
+    <div><dt>Classes</dt><dd>{{ dataset.profile.n_classes }}</dd></div>
+    <div><dt>Boxes</dt><dd>{{ '{:,}'.format(dataset.profile.instances) }}</dd></div>
+    {% elif dataset.kind == 'text' %}
+    <div><dt>Examples</dt><dd>{{ '{:,}'.format(dataset.profile.rows) }}</dd></div>
+    <div><dt>Classes</dt><dd>{{ dataset.profile.n_classes }}</dd></div>
+    <div><dt>Avg tokens</dt><dd>{{ dataset.profile.avg_tokens }}</dd></div>
+    {% else %}
+    <div><dt>Summary</dt><dd class="dash-stat-text">{{ dataset.summary }}</dd></div>
+    {% endif %}
+    <div><dt>Split</dt><dd class="dash-stat-text">{{ dataset.split_str }}</dd></div>
+  </dl>
+</section>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {%- for category, message in messages -%}
+    <p class="flash flash-{{ category }}">{{ message }}</p>
+  {%- endfor -%}
+{% endwith %}
+
+<section class="section ds-page">
+
+{% if dataset.kind == 'image_train_test' %}
+  {% set p = dataset.profile %}
+
+  <div class="ds-block">
+    <h2>Splits</h2>
+    <p class="section-lead">
+      Folders named <span class="mono">train/</span>, <span class="mono">test/</span>,
+      <span class="mono">val/</span> (also accepted: <span class="mono">validation/</span>,
+      <span class="mono">valid/</span>) — a wrapper folder above them is fine.
+    </p>
+    <div class="split-cards">
+      {% for s in split_rows %}
+      <div class="split-card {{ 'is-empty' if not s.images }}">
+        <span class="split-card-name">{{ s.label }}</span>
+        <span class="split-card-count">{{ '{:,}'.format(s.images) }}</span>
+        <span class="split-card-pct">{{ s.pct }}% of {{ '{:,}'.format(total_images) }} images</span>
+        <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ s.pct }}%"></span></span>
+      </div>
+      {% endfor %}
+    </div>
+    {% if not p.counts.val and not p.counts.test %}
+    <p class="hint">This archive only carries a train split — QANN can derive validation and test partitions at training time, but no held-out folders were detected.</p>
+    {% endif %}
+  </div>
+
+  <div class="ds-block">
+    <h2>Classes <span class="ds-count">{{ p.n_classes }}</span></h2>
+    <div class="preview-scroll">
+      <table class="class-table">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col">Train</th>
+            <th scope="col">Val</th>
+            <th scope="col">Test</th>
+            <th scope="col">Total</th>
+            <th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in p.classes %}
+          <tr>
+            <th scope="row">{{ c.name }}</th>
+            <td>{{ c.train }}</td>
+            <td>{{ c.val }}</td>
+            <td>{{ c.test }}</td>
+            <td class="cell-total">{{ c.total }}</td>
+            <td class="cell-bar">
+              <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ (100 * c.total / class_max) | round(1) if class_max else 0 }}%"></span></span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">All classes</th>
+            <td>{{ p.counts.train }}</td>
+            <td>{{ p.counts.val }}</td>
+            <td>{{ p.counts.test }}</td>
+            <td class="cell-total">{{ '{:,}'.format(total_images) }}</td>
+            <td class="cell-bar"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% for w in p.warnings %}<p class="hint warn">Note — {{ w }}.</p>{% endfor %}
+  </div>
+
+  <div class="ds-block ds-block-split">
+    <div>
+      <h2>Samples</h2>
+      <div class="ds-detail-single">
+        {% for path in p.sample_paths %}<p class="mono-line sample">{{ path }}</p>{% else %}<p class="mono-line">—</p>{% endfor %}
+      </div>
+      {% if p.first_dims %}<p class="hint">First image {{ p.first_dims }}.</p>{% endif %}
+    </div>
+    <div>
+      <h2>Latest version</h2>
+      {% if dataset.pipeline %}
+      <dl class="kv">
+        <div><dt>Resize</dt><dd>{{ dataset.pipeline.resize }}</dd></div>
+        <div><dt>Normalize</dt><dd>{{ dataset.pipeline.normalize }}</dd></div>
+        <div><dt>Augment</dt><dd>{{ dataset.pipeline.augmentation | join(', ') if dataset.pipeline.augmentation else 'none' }}</dd></div>
+        {% if dataset.pipeline.standardize_sample %}
+        <div><dt>μ/σ sample</dt><dd>{{ dataset.pipeline.standardize_sample }} images</dd></div>
+        {% endif %}
+      </dl>
+      {% else %}
+      <p class="hint">
+        No frozen version yet. Generating one in the project records resize, normalize,
+        augmentation and split; models bind to that snapshot.
+      </p>
+      {% endif %}
+      {% if project %}
+      <a class="ds-link" href="{{ url_for('project_preprocess', project_id=project.id, dataset=dataset.id) }}">
+        {{ 'Freeze another version' if dataset.n_versions else 'Freeze version 1' }} in {{ project.name }} →
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+{% elif dataset.kind == 'detection_yolo' %}
+  {% set p = dataset.profile %}
+
+  <div class="ds-block">
+    <h2>Splits</h2>
+    <p class="section-lead">
+      YOLO layout: <span class="mono">images/train</span> with
+      <span class="mono">labels/train</span>, plus val and optional test folders.
+      A missing val split is carved from train when the version is frozen.
+    </p>
+    <div class="split-cards">
+      {% for s in split_rows %}
+      <div class="split-card {{ 'is-empty' if not s.images }}">
+        <span class="split-card-name">{{ s.label }}</span>
+        <span class="split-card-count">{{ '{:,}'.format(s.images) }}</span>
+        <span class="split-card-pct">{{ s.pct }}% of {{ '{:,}'.format(total_images) }} images</span>
+        <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ s.pct }}%"></span></span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="ds-block">
+    <h2>Classes <span class="ds-count">{{ p.n_classes }}</span></h2>
+    <div class="preview-scroll">
+      <table class="class-table">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col">Train</th>
+            <th scope="col">Val</th>
+            <th scope="col">Test</th>
+            <th scope="col">Boxes</th>
+            <th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in p.classes %}
+          <tr>
+            <th scope="row">{{ c.name }}</th>
+            <td>{{ c.train }}</td>
+            <td>{{ c.val }}</td>
+            <td>{{ c.test }}</td>
+            <td class="cell-total">{{ c.instances }}</td>
+            <td class="cell-bar">
+              <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ (100 * c.total / class_max) | round(1) if class_max else 0 }}%"></span></span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">All classes</th>
+            <td>{{ p.counts.train }}</td>
+            <td>{{ p.counts.val }}</td>
+            <td>{{ p.counts.test }}</td>
+            <td class="cell-total">{{ '{:,}'.format(p.instances) }}</td>
+            <td class="cell-bar"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% for w in p.warnings %}<p class="hint warn">Note — {{ w }}.</p>{% endfor %}
+  </div>
+
+  <div class="ds-block ds-block-split">
+    <div>
+      <h2>Samples</h2>
+      <div class="ds-detail-single">
+        {% for path in p.sample_paths %}<p class="mono-line sample">{{ path }}</p>{% else %}<p class="mono-line">—</p>{% endfor %}
+      </div>
+      {% if p.first_dims %}<p class="hint">First image {{ p.first_dims }}.</p>{% endif %}
+    </div>
+    <div>
+      <h2>Latest version</h2>
+      {% if dataset.pipeline %}
+      <dl class="kv">
+        <div><dt>Image size</dt><dd>{{ dataset.pipeline.imgsz }}</dd></div>
+        <div><dt>Augment</dt><dd>{{ dataset.pipeline.augment|default('standard') }}</dd></div>
+        <div><dt>Classes</dt><dd>{{ dataset.pipeline.class_labels|length }}</dd></div>
+      </dl>
+      {% else %}
+      <p class="hint">
+        No frozen version yet. Generating one extracts the images and labels into a
+        canonical tree and writes its data.yaml.
+      </p>
+      {% endif %}
+      {% if project %}
+      <a class="ds-link" href="{{ url_for('project_preprocess', project_id=project.id, dataset=dataset.id) }}">
+        {{ 'Freeze another version' if dataset.n_versions else 'Freeze version 1' }} in {{ project.name }} →
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+{% elif dataset.kind == 'tabular' %}
+  {% set p = dataset.profile %}
+  <div class="ds-block">
+    <h2>Shape</h2>
+    <dl class="kv">
+      <div><dt>Rows</dt><dd>{{ '{:,}'.format(p.rows) }}</dd></div>
+      <div><dt>Columns</dt><dd>{{ p.cols }}</dd></div>
+      <div><dt>Numeric</dt><dd>{{ p.numeric_cols }}</dd></div>
+      <div><dt>Categorical</dt><dd>{{ p.categorical_cols }}</dd></div>
+      <div><dt>Missing</dt><dd>{{ p.missing_pct }}%</dd></div>
+      <div><dt>Split</dt><dd>{{ dataset.split_str }}</dd></div>
+    </dl>
+  </div>
+  <div class="ds-block">
+    <h2>Columns</h2>
+    <div class="preview-scroll">
+      <table>
+        <thead><tr><th scope="col">Column</th><th scope="col">Dtype</th><th scope="col">Missing</th><th scope="col">Unique</th></tr></thead>
+        <tbody>
+          {% for c in p.columns_info %}
+          <tr><th scope="row">{{ c.column }}</th><td>{{ c.dtype }}</td><td>{{ c.missing }}</td><td>{{ c.unique }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="ds-block">
+    <h2>Preview</h2>
+    <div class="preview-scroll">
+      <table>
+        <thead><tr>{% for col in p.preview_cols %}<th scope="col">{{ col }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for r in p.preview %}
+          <tr>{% for col in p.preview_cols %}<td>{{ r[col] if r[col] is not none else '—' }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if p.class_balance %}
+    <p class="ds-balance">
+      {{ p.class_balance_col }} ·
+      {%- for b in p.class_balance %} {{ b.value }} {{ b.count }} ({{ b.pct }}%){% if not loop.last %} ·{% endif %}{% endfor -%}
+    </p>
+    {% endif %}
+  </div>
+
+{% elif dataset.kind == 'text' %}
+  {% set p = dataset.profile %}
+  <div class="ds-block">
+    <h2>Splits</h2>
+    <p class="section-lead">
+      Labelled rows or <span class="mono">label&lt;TAB&gt;text</span> lines are split
+      deterministically per class. A version holds back a stratified 70/15/15
+      train/validation/test split unless a split column or ZIP folders already
+      separate them.
+    </p>
+    <div class="split-cards">
+      {% for s in split_rows %}
+      <div class="split-card {{ 'is-empty' if not s.images }}">
+        <span class="split-card-name">{{ s.label }}</span>
+        <span class="split-card-count">{{ '{:,}'.format(s.images) }}</span>
+        <span class="split-card-pct">{{ s.pct }}% of {{ '{:,}'.format(total_images) }} examples</span>
+        <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ s.pct }}%"></span></span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="ds-block">
+    <h2>Classes <span class="ds-count">{{ p.n_classes }}</span></h2>
+    {% if p.class_balance %}
+    <div class="preview-scroll">
+      <table class="class-table">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col">Examples</th>
+            <th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in p.class_balance %}
+          <tr>
+            <th scope="row">{{ c.value }}</th>
+            <td>{{ c.count }}</td>
+            <td class="cell-bar">
+              <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ (100 * c.count / class_max) | round(1) if class_max else 0 }}%"></span></span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="mono-line">{{ (p.class_labels or [])[:40] | join(' · ') or '—' }}</p>
+    {% endif %}
+    {% for w in p.warnings %}<p class="hint warn">Note — {{ w }}.</p>{% endfor %}
+  </div>
+
+  <div class="ds-block">
+    <h2>Corpus</h2>
+    <dl class="kv">
+      <div><dt>Examples</dt><dd>{{ '{:,}'.format(p.rows) }}</dd></div>
+      {% if p.text_column %}<div><dt>Text column</dt><dd>{{ p.text_column }}</dd></div>{% endif %}
+      {% if p.label_column %}<div><dt>Label column</dt><dd>{{ p.label_column }}</dd></div>{% endif %}
+      {% if p.split_column %}<div><dt>Split column</dt><dd>{{ p.split_column }}</dd></div>{% endif %}
+      <div><dt>Avg tokens</dt><dd>{{ p.avg_tokens }}</dd></div>
+      <div><dt>Max tokens</dt><dd>{{ p.max_tokens }}</dd></div>
+      <div><dt>Dropped rows</dt><dd>{{ p.dropped }}</dd></div>
+      <div><dt>Duplicates</dt><dd>{{ p.duplicates }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="ds-block ds-block-split">
+    <div>
+      <h2>Samples</h2>
+      {% for s in p.samples %}
+      <p class="mono-line sample">
+        {% if s.label %}<strong>{{ s.label }}</strong> · {% endif %}“{{ s.text }}”
+      </p>
+      {% else %}
+      <p class="mono-line">—</p>
+      {% endfor %}
+    </div>
+    <div>
+      <h2>Latest version</h2>
+      {% if dataset.pipeline %}
+      <dl class="kv">
+        <div><dt>Max length</dt><dd>{{ dataset.pipeline.max_length }} tokens</dd></div>
+        <div><dt>Vocabulary</dt><dd>{{ '{:,}'.format(dataset.pipeline.vocab_size or 0) }} tokens</dd></div>
+        <div><dt>Tokenizer</dt><dd>{{ dataset.pipeline.tokenizer or 'regex-word' }}</dd></div>
+        <div><dt>Lowercase</dt><dd>{{ 'on' if dataset.pipeline.lowercase else 'off' }}</dd></div>
+      </dl>
+      {% else %}
+      <p class="hint">
+        No frozen version yet. Freezing one records the splits, class order,
+        vocabulary and maximum sequence length; models bind to that snapshot.
+      </p>
+      {% endif %}
+      {% if project %}
+      <a class="ds-link" href="{{ url_for('project_preprocess', project_id=project.id, dataset=dataset.id) }}">
+        {{ 'Freeze another version' if dataset.n_versions else 'Freeze version 1' }} in {{ project.name }} →
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+{% else %}
+  <div class="ds-block">
+    <h2>Archive</h2>
+    <p class="mono-line">{{ dataset.profile.files }} files · split {{ dataset.split_str }}</p>
+    <p class="hint">No images or CSV table inside — package image data as <span class="mono">train/&lt;class&gt;/img.png</span> to get a full profile.</p>
+  </div>
+{% endif %}
+
+{% if versions %}
+<div class="ds-block">
+  <h2>Versions <span class="ds-count">{{ versions | length }}</span></h2>
+  <div class="preview-scroll">
+    <table>
+      <thead><tr><th scope="col">Version</th><th scope="col">Frozen</th><th scope="col">Train / val / test</th><th scope="col">Classes</th><th scope="col">Files</th></tr></thead>
+      <tbody>
+        {% for v in versions %}
+        <tr>
+          <th scope="row">{{ v.label }}</th>
+          <td>{{ v.created_str }}</td>
+          <td>{{ v.counts.train or 0 }} / {{ v.counts.val or 0 }} / {{ v.counts.test or 0 }}</td>
+          <td>{{ v.class_count or '—' }}{% if v.stats.kind == 'text' %} · {{ v.stats.max_length }} tokens{% endif %}</td>
+          <td>{{ 'ready' if v.ready else 'missing' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if models %}
+<div class="ds-block">
+  <h2>Models using this dataset</h2>
+  <div class="ds-list">
+    {% for m in models %}
+    <div class="ds-row">
+      <div class="ds-row-head models-row">
+        <span class="ds-name"><a href="{{ url_for('project_model', project_id=m.project_id, model_id=m.id) }}">{{ m.name }}</a></span>
+        <span class="badge">{{ m.arch_label or 'CNN' }}</span>
+        <span class="ds-date">{{ m.updated_at[:10] }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+</section>
+
+{% endblock %}

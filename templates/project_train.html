@@ -1,0 +1,107 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Train · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Train</h1>
+      <p class="ws-page-sub">
+        Start a run from a model bound to a frozen version. The trainer reads that
+        version's splits and examples; the live console tails epochs and keeps the
+        best-validation checkpoint.
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="ws-section" aria-labelledby="train-models-title">
+    <div class="ws-section-head">
+      <h2 id="train-models-title">Start a run</h2>
+      <a class="ws-section-link" href="{{ url_for('project_models', project_id=project.id) }}">Models →</a>
+    </div>
+
+    {% if pipeline.models %}
+    <ul class="ws-rows">
+      {% for m in pipeline.models %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('project_model', project_id=project.id, model_id=m.id) }}">{{ m.name }}</a>
+          <span class="ws-row-sub">
+            {{ m.version_name or 'No version' }} · {{ m.meta_label }}
+          </span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if m.version_ready else 'badge-new' }}">
+          {{ 'Ready' if m.version_ready else 'Not trainable' }}
+        </span>
+        <span class="ws-row-actions">
+          {% if m.active_run_id %}
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('run_page', run_id=m.active_run_id) }}">View live run</a>
+          {% elif not m.version_ready and m.dataset_id %}
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('project_preprocess', project_id=project.id, dataset=m.dataset_id) }}">Regenerate version</a>
+          {% elif not m.version_ready %}
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('project_model', project_id=project.id, model_id=m.id) }}">Open model</a>
+          {% else %}
+          <form class="ws-inline-form" action="{{ url_for('start_training', model_id=m.id) }}" method="post">
+            <button class="btn btn-primary btn-sm" type="submit">Start training</button>
+          </form>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+      <p><strong>Nothing to train yet.</strong> Freeze a dataset version and build a
+      model on it first.</p>
+      <a class="btn btn-primary" href="{{ url_for('project_models', project_id=project.id) }}">Open models</a>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="ws-section" aria-labelledby="runs-title">
+    <div class="ws-section-head">
+      <h2 id="runs-title">Runs</h2>
+      <span class="ws-section-note">{{ counts.runs }} total · {{ counts.completed }} completed</span>
+    </div>
+
+    {% if pipeline.runs %}
+    <ul class="ws-rows">
+      {% for r in pipeline.runs %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('run_page', run_id=r.id) }}">run {{ '%03d'|format(r.id) }} · {{ r.model_name }}</a>
+          <span class="ws-row-sub">{{ r.dataset_name }} · started {{ r.created_str }}</span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if r.status == 'completed' else ('badge-warn' if r.status == 'failed' else 'badge-new') }}">{{ r.status }}</span>
+        <span class="ws-row-meta">
+          {% if r.status in ('queued', 'running') %}
+          {{ (100 * r.progress) | round(0) | int }}%
+          {% elif r.primary_value is not none %}
+          {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}
+          {% else %}
+          —
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ws-hint">No runs yet. A finished run reports held-out metrics, per-class scores and a checkpoint.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% endblock %}

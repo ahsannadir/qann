@@ -1,0 +1,478 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - Model Studio · {{ project.name }}{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
+{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="{{ url_for('dashboard') }}">Dashboard</a>
+  <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+{% endblock %}
+
+{% block topcta %}
+  <a class="btn btn-ghost" href="{{ url_for('project_models', project_id=project.id) }}">Back to project models</a>
+{% endblock %}
+
+{% block content %}
+{% set is_rnn = spec.architecture == 'rnn' %}
+{% set contract = selected_contract or {} %}
+{% set vocab = contract.vocab_size or 0 %}
+{% set classes = spec.classes %}
+
+<div class="studio" id="studio">
+
+  <section class="studio-head">
+    <div class="studio-intro">
+      <h1>Model Studio</h1>
+      <p class="studio-sub">
+        This project fixed its architecture when it was created: {{ entry.name }}.
+        The frozen version fixes the class order, maximum sequence length and vocabulary;
+        adjust the family settings and training budget here.
+      </p>
+    </div>
+    <div class="studio-actions">
+      <p class="studio-status" id="save-status" data-state="{{ 'saved' if model else 'draft' }}">
+        {% if model %}Saved {{ model.updated_str }}{% else %}Draft — not saved{% endif %}
+      </p>
+      {% if model %}
+      <button class="btn btn-train" type="submit" form="train-form">Start training</button>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" form="text-form">
+        {{ 'Save changes' if model else 'Save model' }}
+      </button>
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <form id="text-form" class="studio-form" method="post"
+        action="{{ url_for('save_text_model', project_id=project.id) }}">
+    {% if model %}<input type="hidden" name="model_id" value="{{ model.id }}">{% endif %}
+    <input type="hidden" name="architecture" value="{{ spec.architecture }}">
+
+    <div class="studio-shell">
+
+      <aside class="studio-rail" aria-label="Text model controls">
+
+        <section class="rail-block" data-block="version">
+          <header class="rail-head">
+            <h2>Version</h2>
+            <span class="rail-meta">frozen data</span>
+          </header>
+          <div class="field">
+            <label for="text-version">Dataset version</label>
+            <select id="text-version" name="version_id" {{ 'disabled' if model else 'required' }}
+                    data-new-model="{{ '0' if model else '1' }}">
+              {% for group in version_groups %}
+              <optgroup label="{{ group.dataset }}">
+                {% for v in group.versions %}
+                <option value="{{ v.id }}" data-max-length="{{ v.max_length or '' }}"
+                        {{ 'selected' if v.id == selected_version_id }}>
+                  {{ v.label }} · {{ v.class_count or 0 }} classes · {{ v.examples or v.images }} examples{{ '' if v.prepared else ' · missing files' }}
+                </option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+          <p class="rail-note" id="version-note">
+            {% if model %}
+            A model stays linked to the version it was built for. Create another
+            model to train on a different version.
+            {% else %}
+            The version supplies the stratified train/val/test splits, class order,
+            word vocabulary and frozen maximum length.
+            {% endif %}
+          </p>
+        </section>
+
+        <section class="rail-block" data-block="model">
+          <header class="rail-head">
+            <h2>Model</h2>
+            <span class="rail-meta">{{ entry.name }} · {{ entry.family }}</span>
+          </header>
+
+          <div class="field">
+            <label for="text-name">Name</label>
+            <input id="text-name" name="name" type="text" maxlength="80" required
+                   autocomplete="off" value="{{ spec.name }}">
+          </div>
+
+          <div class="field">
+            <span>Architecture</span>
+            <p class="det-fixed">
+              {{ entry.name }}
+              <span>fixed at project creation · {{ "{:,}".format(analysis.params) }} params · {{ classes }} classes</span>
+            </p>
+          </div>
+          <p class="rail-note">{{ entry.summary }} {{ entry.note }}</p>
+
+          <div class="field">
+            <span>Maximum sequence length</span>
+            <p class="det-fixed">
+              {{ spec.input.max_length }} tokens
+              <span>frozen with the version — preprocessing and model stay in sync</span>
+            </p>
+          </div>
+
+          <div class="field">
+            <span>Classes</span>
+            <p class="rail-note">
+              {{ classes }} classes:
+              {{ (contract.class_labels or spec.class_labels or [])[:10] | join(' · ') }}{% if classes > 10 %} · +{{ classes - 10 }} more{% endif %}
+            </p>
+          </div>
+
+          {% if model %}
+          <div class="studio-delete">
+            <button class="rail-link" type="submit" form="delete-form">Delete this model</button>
+          </div>
+          {% endif %}
+        </section>
+
+        <section class="rail-block" data-block="family">
+          <header class="rail-head">
+            <h2>{{ 'RNN' if is_rnn else 'BERT' }}</h2>
+            <span class="rail-meta">architecture settings</span>
+          </header>
+
+          {% if is_rnn %}
+          <div class="field">
+            <label for="rnn-cell">Recurrent cell</label>
+            <select id="rnn-cell" name="rnn_cell">
+              {% for value, label in [('rnn', 'RNN'), ('gru', 'GRU'), ('lstm', 'LSTM')] %}
+              <option value="{{ value }}" {{ 'selected' if value == spec.rnn.cell }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="rnn-embedding">Embedding dim</label>
+              <input id="rnn-embedding" name="rnn_embedding_dim" type="number" min="8" max="1024"
+                     step="1" value="{{ spec.rnn.embedding_dim }}" required>
+            </div>
+            <div class="field">
+              <label for="rnn-hidden">Hidden size</label>
+              <input id="rnn-hidden" name="rnn_hidden_size" type="number" min="8" max="1024"
+                     step="1" value="{{ spec.rnn.hidden_size }}" required>
+            </div>
+            <div class="field">
+              <label for="rnn-layers">Layers</label>
+              <input id="rnn-layers" name="rnn_num_layers" type="number" min="1" max="4"
+                     step="1" value="{{ spec.rnn.num_layers }}" required>
+            </div>
+            <div class="field">
+              <label for="rnn-dropout">Dropout</label>
+              <input id="rnn-dropout" name="rnn_dropout" type="number" min="0" max="0.9"
+                     step="0.05" value="{{ spec.rnn.dropout }}">
+            </div>
+          </div>
+          <div class="field">
+            <label for="rnn-pooling">Pooling</label>
+            <select id="rnn-pooling" name="rnn_pooling">
+              {% for value, label in [('mean', 'Mean over tokens'), ('max', 'Max over tokens'), ('last', 'Last hidden state')] %}
+              <option value="{{ value }}" {{ 'selected' if value == spec.rnn.pooling }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <label class="check-field">
+            <input type="checkbox" name="rnn_bidirectional" value="1"
+                   {{ 'checked' if spec.rnn.bidirectional }}>
+            <span>Bidirectional (2 directions)</span>
+          </label>
+          <p class="rail-note">
+            The embedding table reads the {{ "{:,}".format(vocab) }} word ids frozen in
+            this version — no pretrained weights are downloaded.
+          </p>
+          {% else %}
+          <div class="field">
+            <label for="bert-model">Pretrained encoder</label>
+            <select id="bert-model" name="bert_model">
+              {% for name in bert_models %}
+              <option value="{{ name }}" {{ 'selected' if name == spec.bert.model }}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="bert-warmup">Warmup ratio</label>
+            <input id="bert-warmup" name="bert_warmup_ratio" type="number" min="0" max="0.5"
+                   step="0.01" value="{{ spec.bert.warmup_ratio }}">
+          </div>
+          <label class="check-field">
+            <input type="checkbox" name="bert_freeze_encoder" value="1"
+                   {{ 'checked' if spec.bert.freeze_encoder }}>
+            <span>Freeze the encoder (train the classification head only)</span>
+          </label>
+          <p class="rail-note">
+            BERT uses its own WordPiece tokenizer. The first run downloads
+            <span class="mono">{{ spec.bert.model }}</span> into the Hugging Face cache.
+          </p>
+          {% endif %}
+        </section>
+
+        <section class="rail-block" data-block="training">
+          <header class="rail-head">
+            <h2>Training</h2>
+            <span class="rail-meta">travels with the spec</span>
+          </header>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="train-epochs">Epochs</label>
+              <input id="train-epochs" name="train_epochs" type="number" min="1" max="100"
+                     value="{{ spec.training.epochs }}" required>
+            </div>
+            <div class="field">
+              <label for="train-batch">Batch size</label>
+              <input id="train-batch" name="train_batch_size" type="number" min="1" max="1024"
+                     value="{{ spec.training.batch_size }}" required>
+            </div>
+            <div class="field">
+              <label for="train-patience">Early stop</label>
+              <input id="train-patience" name="train_patience" type="number" min="0" max="50"
+                     value="{{ spec.training.patience }}">
+            </div>
+            <div class="field">
+              <label for="train-optimizer">Optimizer</label>
+              <select id="train-optimizer" name="train_optimizer">
+                {% for name in optimizers %}
+                <option value="{{ name }}" {{ 'selected' if name == spec.training.optimizer }}>{{ name|upper }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="train-lr">Learning rate</label>
+              <input id="train-lr" name="train_lr" type="number" min="0.0000001" max="1"
+                     step="any" value="{{ spec.training.lr }}" required>
+            </div>
+            <div class="field">
+              <label for="train-wd">Weight decay</label>
+              <input id="train-wd" name="train_weight_decay" type="number" min="0" max="1"
+                     step="any" value="{{ spec.training.weight_decay }}">
+            </div>
+          </div>
+          <p class="rail-note">
+            Loss is cross-entropy. Early stopping watches validation loss and restores
+            the best-validation checkpoint before scoring the test split.
+          </p>
+        </section>
+
+      </aside>
+
+      <section class="studio-map" aria-label="Text model summary">
+
+        <div class="map-bar">
+          <p class="map-bar-label" id="text-meta">{{ entry.name }} · text classification · {{ contract.tokenizer or 'regex-word' }} tokenizer</p>
+          <dl class="map-stats">
+            <div><dt>params</dt><dd>{{ "{:,}".format(analysis.params) }}</dd></div>
+            <div><dt>layers</dt><dd>{{ analysis.layers }}</dd></div>
+            <div><dt>classes</dt><dd>{{ classes }}</dd></div>
+            <div><dt>max length</dt><dd>{{ spec.input.max_length }}</dd></div>
+            {% if is_rnn %}
+            <div><dt>vocab</dt><dd>{{ "{:,}".format(vocab) }}</dd></div>
+            <div><dt>tokenizer</dt><dd>word-level</dd></div>
+            {% else %}
+            <div><dt>tokenizer</dt><dd>WordPiece</dd></div>
+            <div><dt>encoder</dt><dd>{{ spec.bert.model }}</dd></div>
+            {% endif %}
+            <div><dt>output</dt><dd>{{ analysis.output }}</dd></div>
+          </dl>
+        </div>
+
+        <div class="map-notes">
+          <p class="map-note">{{ analysis.detail }}.</p>
+          <p class="map-note">
+            Training runs on {{ 'CPU' if not spec else 'the available device' }} and reads only
+            the frozen version's splits. The best-validation checkpoint is saved with its
+            tokenizer contract so Inference can score raw text later.
+          </p>
+          {% for warning in analysis.warnings %}
+          <p class="map-note"><strong>Note:</strong> {{ warning }}</p>
+          {% endfor %}
+        </div>
+
+        <div class="map-scroll">
+          <div class="map-canvas">
+            <div class="map-stack">
+              <p class="stack-root">
+                input · text → tokens (max {{ spec.input.max_length }})
+                → {{ classes }} classes · {{ analysis.layers }} layers · {{ "{:,}".format(analysis.params) }} params
+              </p>
+
+              <section class="det-stage" aria-label="Preprocessing">
+                <p class="stack-stage">
+                  <span>Text pipeline</span>
+                  <span>frozen with the version</span>
+                </p>
+                <div class="det-layer-grid">
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">01</span>
+                      <span class="node-title">Tokenize</span>
+                    </div>
+                    <p class="node-sub">
+                      {% if is_rnn %}
+                      Lowercased word tokens · vocabulary {{ "{:,}".format(vocab) }} entries
+                      {% else %}
+                      WordPiece tokenizer from {{ spec.bert.model }}
+                      {% endif %}
+                    </p>
+                  </article>
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">02</span>
+                      <span class="node-title">Truncate / pad</span>
+                    </div>
+                    <p class="node-sub">Maximum {{ spec.input.max_length }} tokens per example</p>
+                  </article>
+                </div>
+              </section>
+
+              {% if is_rnn %}
+              <section class="det-stage" aria-label="RNN architecture">
+                <p class="stack-stage">
+                  <span>Custom RNN</span>
+                  <span>{{ spec.rnn.num_layers }} × {{ spec.rnn.cell|upper }} · {{ 'bidirectional' if spec.rnn.bidirectional else 'unidirectional' }}</span>
+                </p>
+                <div class="det-layer-grid">
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">03</span>
+                      <span class="node-title">Embedding</span>
+                    </div>
+                    <p class="node-sub">{{ "{:,}".format(vocab) }} × {{ spec.rnn.embedding_dim }} · padding id 0</p>
+                  </article>
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">04</span>
+                      <span class="node-title">{{ spec.rnn.cell|upper }} stack</span>
+                    </div>
+                    <p class="node-sub">{{ spec.rnn.num_layers }} layer{{ '' if spec.rnn.num_layers == 1 else 's' }} · hidden {{ spec.rnn.hidden_size }} · dropout {{ spec.rnn.dropout }}</p>
+                  </article>
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">05</span>
+                      <span class="node-title">Pooling</span>
+                    </div>
+                    <p class="node-sub">{{ spec.rnn.pooling }} over non-padding hidden states</p>
+                  </article>
+                </div>
+              </section>
+              {% else %}
+              <section class="det-stage" aria-label="BERT architecture">
+                <p class="stack-stage">
+                  <span>Transformer encoder</span>
+                  <span>{{ spec.bert.model }} · fine-tuning</span>
+                </p>
+                <div class="det-layer-grid">
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">03</span>
+                      <span class="node-title">Encoder</span>
+                    </div>
+                    <p class="node-sub">12 transformer layers · hidden 768 · 12 heads</p>
+                  </article>
+                  <article class="node node-stack">
+                    <div class="node-head">
+                      <span class="node-index">04</span>
+                      <span class="node-title">Pooler / dropout</span>
+                    </div>
+                    <p class="node-sub">{{ 'frozen encoder — head only' if spec.bert.freeze_encoder else 'all encoder weights train' }}</p>
+                  </article>
+                </div>
+              </section>
+              {% endif %}
+
+              <div class="node node-output node-stack det-output">
+                <div class="node-head">
+                  <span class="node-index">out</span>
+                  <span class="node-title">Class logits</span>
+                </div>
+                <dl class="node-rows">
+                  <div class="node-row"><dt>classes</dt><dd>{{ classes }}</dd></div>
+                  <div class="node-row"><dt>softmax</dt><dd>at inference</dd></div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section class="stage-panel" aria-label="Frozen version summary">
+          <header class="stage-head">
+            <h2>Frozen version</h2>
+            <span class="stage-meta">
+              {{ contract.classes or classes }} classes · {{ (contract.counts or {}).get('train', 0) }} / {{ (contract.counts or {}).get('val', 0) }} / {{ (contract.counts or {}).get('test', 0) }} examples
+            </span>
+          </header>
+          <div class="stage-scroll">
+            <table class="stage-table">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Split (train / val / test)</th>
+                    <td>{{ (contract.counts or {}).get('train', 0) }} / {{ (contract.counts or {}).get('val', 0) }} / {{ (contract.counts or {}).get('test', 0) }}</td></tr>
+                <tr><th scope="row">Max sequence length</th><td>{{ spec.input.max_length }} tokens</td></tr>
+                {% if is_rnn %}
+                <tr><th scope="row">Vocabulary</th><td>{{ "{:,}".format(vocab) }} tokens · lowercase {{ 'on' if contract.lowercase is not false else 'off' }}</td></tr>
+                {% endif %}
+                <tr><th scope="row">Estimated parameters</th><td>{{ "{:,}".format(analysis.params) }}</td></tr>
+                <tr><th scope="row">Loss</th><td>cross-entropy</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+    </div>
+  </form>
+
+  <form id="train-form" method="post"
+        action="{{ url_for('start_training', model_id=model.id) if model else '' }}" hidden></form>
+  {% if model %}
+  <form id="delete-form" method="post"
+        action="{{ url_for('delete_model', model_id=model.id) }}"
+        onsubmit="return confirm('Delete “{{ model.name }}” and its runs?')" hidden></form>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var form = document.getElementById("text-form");
+  var status = document.getElementById("save-status");
+  if (!form) return;
+
+  function markDirty() {
+    if (!status) return;
+    status.setAttribute("data-state", "dirty");
+    status.textContent = "Unsaved changes";
+  }
+
+  var versionSelect = document.getElementById("text-version");
+  if (versionSelect && versionSelect.dataset.newModel === "1") {
+    versionSelect.addEventListener("change", function () {
+      var url = new URL(window.location.href);
+      url.searchParams.set("version", versionSelect.value);
+      window.location.href = url.toString();
+    });
+  }
+
+  form.addEventListener("input", markDirty);
+  form.addEventListener("change", markDirty);
+})();
+</script>
+{% endblock %}

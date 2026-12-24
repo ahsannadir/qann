@@ -1,0 +1,59 @@
+{% if ready and description %}
+<div class="infer-shell">
+
+  <section class="infer-panel" aria-labelledby="infer-text-title">
+    <header class="panel-head">
+      <h2 id="infer-text-title">Input</h2>
+      <p class="panel-note">{{ description.tokenizer_label }} · max {{ description.max_length }} tokens</p>
+    </header>
+
+    <label class="visually-hidden" for="infer-text">Text to classify</label>
+    <textarea id="infer-text" class="infer-textarea" rows="7" maxlength="20000"
+              placeholder="Type or paste text to classify…" spellcheck="false"></textarea>
+
+    <div class="infer-tools">
+      <button class="btn btn-primary btn-sm" id="score-text" type="button">Classify text</button>
+      <button class="btn btn-ghost btn-sm" id="sample-text" type="button">Try a test example</button>
+      <p class="infer-truth" id="infer-truth" hidden></p>
+    </div>
+  </section>
+
+  <section class="infer-panel" aria-labelledby="infer-prediction-title" aria-live="polite">
+    <header class="panel-head">
+      <h2 id="infer-prediction-title">Prediction</h2>
+      <p class="panel-note" id="infer-state">waiting for text</p>
+    </header>
+
+    <div class="infer-empty" id="infer-empty">
+      <p>
+        The checkpoint tokenizes the text with {{ description.tokenizer_label|lower }}
+        {% if description.lowercase %}after lowercasing{% endif %}, truncates or pads to
+        {{ description.max_length }} tokens, and scores it with the best-validation weights.
+      </p>
+      <p class="infer-empty-classes">
+        Classes: {{ description.classes[:12]|join(' · ') }}{% if description.classes|length > 12 %} · +{{ description.classes|length - 12 }} more{% endif %}
+      </p>
+    </div>
+
+    <div class="infer-result" id="infer-result" hidden>
+      <p class="infer-label">predicted class</p>
+      <p class="infer-class" id="infer-class">—</p>
+      <p class="infer-confidence">
+        <span id="infer-confidence">—</span> confidence
+      </p>
+      <ul class="prob-list" id="prob-list" aria-label="Class probabilities"></ul>
+    </div>
+
+    <p class="infer-error" id="infer-error" role="alert" hidden></p>
+  </section>
+
+</div>
+{% else %}
+<div class="infer-blocked">
+  <p>
+    <strong>No checkpoint yet.</strong> This run has not finished training, so there is
+    nothing to load. Predictions appear once the final epoch has saved.
+  </p>
+  <a class="btn btn-ghost" href="{{ url_for('run_page', run_id=run.id) }}">Back to the run</a>
+</div>
+{% endif %}

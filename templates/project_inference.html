@@ -1,0 +1,104 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Inference · {{ project.name }}{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/predict.css') }}">
+  {{ super() }}
+{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Inference</h1>
+      <p class="ws-page-sub">
+        {% if text %}
+        Pick a trained checkpoint and send it text. The checkpoint carries its own
+        tokenizer, vocabulary and sequence length, so the text is tokenized exactly
+        as the training set was, then scored by the best-validation weights.
+        {% else %}
+        Pick a trained checkpoint and send it an image. The checkpoint carries its
+        own preprocessing, so the image is resized and normalized exactly as the
+        training set was, then scored by the best-validation weights.
+        {% endif %}
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if run %}
+  <section class="ws-section" aria-labelledby="infer-checkpoint-title">
+    <div class="ws-section-head">
+      <h2 id="infer-checkpoint-title">Checkpoint</h2>
+      <a class="ws-section-link" href="{{ url_for('run_page', run_id=run.id) }}">Run details →</a>
+    </div>
+
+    <div class="ws-picker" aria-label="Trained checkpoints">
+      {% for r in pipeline.completed %}
+      <a href="{{ url_for('project_inference', project_id=project.id, run=r.id) }}"
+         class="{{ 'is-active' if r.id == run.id }}"
+         {% if r.id == run.id %}aria-current="true"{% endif %}>
+        run {{ '%03d'|format(r.id) }} · {{ r.model_name }}
+        <span class="ws-picker-state">
+          {% if r.accuracy is not none %}{{ '%.1f%%'|format(100 * r.accuracy) }}{% else %}checkpoint{% endif %}
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="infer infer-embedded" id="infer"
+       data-predict-url="{{ url_for('run_predict', run_id=run.id) }}"
+       data-sample-url="{{ url_for('run_sample', run_id=run.id) }}"
+       data-mode="{{ 'text' if text else ('detect' if detection else 'image') }}">
+
+    <ul class="infer-chips" aria-label="Selected checkpoint">
+      <li>run {{ '%03d'|format(run.id) }}</li>
+      <li>{{ config.model_name }}</li>
+      <li>{{ config.dataset_name }}</li>
+      {% if description %}
+      {% if text %}
+      <li>{{ description.architecture_label }}</li>
+      <li>max {{ description.max_length }} tokens</li>
+      <li>{{ description.tokenizer_label }}</li>
+      {% if description.vocab_size %}<li>{{ "{:,}".format(description.vocab_size) }} vocab</li>{% endif %}
+      <li>{{ description.classes|length }} classes</li>
+      {% if description.epoch %}<li>epoch {{ description.epoch }}</li>{% endif %}
+      {% else %}
+      <li>{{ description.width }}×{{ description.height }}×{{ description.channels }}</li>
+      <li>{{ description.normalize }}</li>
+      <li>{{ description.classes|length }} classes</li>
+      {% if detection %}<li>conf {{ description.conf }} · iou {{ description.iou }}</li>{% endif %}
+      {% endif %}
+      {% endif %}
+    </ul>
+
+    {% include "_infer_text.html" if text else ("_infer_detect.html" if detection else "_infer_panels.html") %}
+  </div>
+
+  {% else %}
+  <div class="empty-state">
+    <p><strong>No checkpoint to serve.</strong> Inference unlocks when a training run
+    completes and saves its best-validation weights.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_train', project_id=project.id) }}">Go to training</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/detect.js') if detection else url_for('static', filename='js/predict.js') }}" defer></script>
+{% endblock %}

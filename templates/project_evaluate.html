@@ -1,0 +1,77 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Evaluate · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Evaluate</h1>
+      <p class="ws-page-sub">
+        Held-out metrics are computed once, on the test split (or the val split when
+        no test folder shipped), after the best-validation checkpoint is restored.
+        Open a run to read its per-class scores.
+      </p>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  {% if pipeline.evaluated %}
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <h2>{{ counts.evaluated }} evaluated run{{ '' if counts.evaluated == 1 else 's' }}</h2>
+      <span class="ws-section-note">test split</span>
+    </div>
+
+    <ul class="ws-rows">
+      {% for r in pipeline.evaluated %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('run_page', run_id=r.id) }}#results">
+            run {{ '%03d'|format(r.id) }} · {{ r.model_name }}
+          </a>
+          <span class="ws-row-sub">
+            {{ r.dataset_name }} · {{ '{:,}'.format(r.samples or 0) }} {{ 'test examples' if project.modality == 'text' else 'test images' }} · {{ r.created_str }}
+          </span>
+        </span>
+        <span class="ws-row-meta">
+          {% if r.primary_value is not none %}
+          {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}
+          {% else %}
+          —
+          {% endif %}
+        </span>
+        <a class="ws-row-action" href="{{ url_for('run_page', run_id=r.id) }}#results">View evaluation</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% elif pipeline.completed %}
+  <div class="empty-state">
+    <p><strong>Runs finished without saved results.</strong> The checkpoints are
+    still usable for testing, but no held-out metrics were persisted.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_test', project_id=project.id) }}">Test a checkpoint</a>
+  </div>
+
+  {% else %}
+  <div class="empty-state">
+    <p><strong>No evaluation yet.</strong> Metrics appear after the first training
+    run finishes on the held-out test split.</p>
+    <a class="btn btn-primary" href="{{ url_for('project_train', project_id=project.id) }}">Go to training</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

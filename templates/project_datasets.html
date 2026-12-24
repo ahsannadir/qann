@@ -1,0 +1,68 @@
+{% extends "_workspace.html" %}
+
+{% block title %}QANN - Datasets · {{ project.name }}{% endblock %}
+
+{% block workspace %}
+
+<div class="ws-page">
+  <header class="ws-page-head">
+    <div class="ws-page-intro">
+      <p class="ws-crumb">
+        <a href="{{ url_for('dashboard') }}">Projects</a>
+        <span class="ws-crumb-sep">/</span>
+        <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+      </p>
+      <h1>Datasets</h1>
+      <p class="ws-page-sub">
+        Every file this project has profiled. A dataset becomes trainable when you
+        freeze a version of it — a snapshot of preprocessing, split and class order
+        that models and runs stay linked to.
+      </p>
+    </div>
+    <a class="btn btn-primary" href="{{ url_for('project_upload', project_id=project.id) }}">Upload data</a>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="ws-section">
+    <div class="ws-section-head">
+      <h2>{{ counts.datasets }} dataset{{ '' if counts.datasets == 1 else 's' }}</h2>
+      <span class="ws-section-note">{{ counts.versions }} frozen version{{ '' if counts.versions == 1 else 's' }}</span>
+    </div>
+
+    {% if pipeline.datasets %}
+    <ul class="ws-rows">
+      {% for d in pipeline.datasets %}
+      <li class="ws-row">
+        <span class="ws-row-main">
+          <a class="ws-row-name" href="{{ url_for('dataset_detail', dataset_id=d.id) }}">{{ d.name }}</a>
+          <span class="ws-row-sub">
+            {{ d.kind_label }} · {{ d.summary }} · split {{ d.split_str }} · {{ d.created_str }}
+          </span>
+        </span>
+        <span class="badge {{ 'badge-prepared' if d.n_versions else 'badge-new' }}">
+          {{ d.n_versions }} version{{ '' if d.n_versions == 1 else 's' }}
+        </span>
+        <span class="ws-row-actions">
+          <a class="ws-row-action" href="{{ url_for('project_preprocess', project_id=project.id, dataset=d.id) }}">
+            {{ 'New version' if d.n_versions else 'Freeze version' }}
+          </a>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+      <p><strong>No datasets yet.</strong> Upload your first file — its profile and
+      version history will show here.</p>
+      <a class="btn btn-primary" href="{{ url_for('project_upload', project_id=project.id) }}">Upload data</a>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% endblock %}

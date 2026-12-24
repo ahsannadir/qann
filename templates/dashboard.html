@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - Projects{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="#projects">Projects</a>
+  <a href="#models">Models</a>
+{% endblock %}
+
+{% block topcta %}
+  <button class="btn btn-ghost" type="button" data-open-project-create>New project</button>
+{% endblock %}
+
+{% block content %}
+<div class="dash">
+
+  <header class="dash-head">
+    <div class="dash-intro">
+      <h1>Projects</h1>
+      <p class="dash-sub">
+        A project owns its datasets, freezes them into versions, and binds every
+        model and run to those versions. Create one, pick its type, and move through
+        the pipeline without writing pipeline code.
+      </p>
+      <button class="btn btn-primary dash-create-cta" type="button" data-open-project-create>
+        Create a project
+      </button>
+    </div>
+    <dl class="dash-stats">
+      <div><dt>Projects</dt><dd>{{ n_projects }}</dd></div>
+      <div><dt>Datasets</dt><dd>{{ n_datasets }}</dd></div>
+      <div><dt>Versions</dt><dd>{{ n_versions }}</dd></div>
+      <div><dt>Models</dt><dd>{{ n_models }}</dd></div>
+    </dl>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="dash-section" id="projects" aria-labelledby="projects-title">
+    <div class="dash-section-head">
+      <div>
+        <h2 id="projects-title">Projects <span class="dash-count">{{ n_projects }} total</span></h2>
+        <p class="dash-lead">
+          Open a project to upload data, freeze a preprocessing version, build a model
+          on it and start a run.
+        </p>
+      </div>
+      <button class="dash-link" type="button" data-open-project-create>New project</button>
+    </div>
+
+    {% if projects %}
+    <div class="proj-table">
+      <div class="proj-head" aria-hidden="true">
+        <span>Project</span>
+        <span>Type</span>
+        <span>Datasets</span>
+        <span>Versions</span>
+        <span>Models</span>
+        <span>Created</span>
+        <span></span>
+      </div>
+      {% for p in projects %}
+      <div class="proj-row" id="proj-{{ p.id }}">
+        <span class="proj-main">
+          <a class="proj-name" href="{{ url_for('project', project_id=p.id) }}">{{ p.name }}</a>
+        </span>
+        <span class="proj-facts">
+          <span class="badge">{{ p.task_label }}</span>
+          {% if p.model_name %}<span class="proj-model">{{ p.model_name }}</span>{% endif %}
+        </span>
+        <span class="proj-stat">{{ p.n_datasets }}</span>
+        <span class="proj-stat">{{ p.n_versions }}</span>
+        <span class="proj-stat">{{ p.n_models }}</span>
+        <span class="proj-date">{{ p.created_str }}</span>
+        <form class="proj-delete" action="{{ url_for('delete_project', project_id=p.id) }}" method="post"
+              onsubmit="return confirm('Delete “{{ p.name }}” and everything inside it — datasets, versions, models and runs? This cannot be undone.')">
+          <button class="btn btn-ghost btn-sm" type="submit">Delete</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p><strong>No projects yet.</strong> Create one, choose Image classification,
+      Object detection or Text classification, then upload a dataset. Every model and
+      run stays inside the project that owns its data.</p>
+      <button class="btn btn-primary" type="button" data-open-project-create>Create a project</button>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="dash-section" id="models" aria-labelledby="models-title">
+    <div class="dash-section-head">
+      <div>
+        <h2 id="models-title">Models</h2>
+        <p class="dash-lead">
+          Models are created inside a project from a frozen dataset version. That link
+          is permanent, so every model keeps the exact data recipe it was built on.
+        </p>
+      </div>
+      <a class="dash-link" href="{{ url_for('dashboard') }}#projects">Open a project</a>
+    </div>
+
+    {% if models %}
+    <div class="model-table">
+      <div class="model-head" aria-hidden="true">
+        <span>Model</span>
+        <span>Architecture</span>
+        <span>Project · version</span>
+        <span>Shape</span>
+        <span>Updated</span>
+        <span></span>
+      </div>
+      {% for m in models %}
+      <div class="model-row" id="model-{{ m.id }}">
+        <a class="model-name" href="{{ url_for('project_model', project_id=m.project_id, model_id=m.id) }}">{{ m.name }}</a>
+        <span class="badge">{{ m.arch_label }}</span>
+        <span class="model-stat">{{ m.project_name }}{% if m.version_label %} · {{ m.version_label }}{% endif %}</span>
+        <span class="model-stat">{{ m.meta_label }}</span>
+        <span class="model-date">{{ m.updated_str }}</span>
+        <form class="model-delete" action="{{ url_for('delete_model', model_id=m.id) }}" method="post"
+              onsubmit="return confirm('Delete “{{ m.name }}” and its architecture?')">
+          <button class="btn btn-ghost btn-sm" type="submit">Delete</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="dash-hint">
+      No models yet. Open a project, freeze a version of a dataset, then build
+      its model from that version.
+    </p>
+    {% endif %}
+  </section>
+
+</div>
+
+<dialog class="pc-modal" id="project-create-dialog" aria-labelledby="pc-title">
+  <form class="pc-panel" action="{{ url_for('create_project') }}" method="post">
+    <header class="pc-head">
+      <div>
+        <p class="pc-kicker">New project</p>
+        <h2 id="pc-title">Create a project</h2>
+      </div>
+      <button class="pc-close" type="button" data-close-project-create aria-label="Close dialog">&times;</button>
+    </header>
+    <p class="pc-sub">Type and model set which files the project accepts. They stay fixed after creation.</p>
+
+    <div class="pc-body">
+      <div class="pc-col">
+        <label class="pc-label" for="pc-name">Project name</label>
+        <input class="pc-name" id="pc-name" name="name" type="text" maxlength="80" required
+               autocomplete="off" placeholder="e.g. Traffic sign classifier">
+
+        <fieldset class="pc-types">
+          <legend class="pc-label">Project type</legend>
+          <div class="pc-type-list">
+            {% for task in tasks %}
+            <label class="pc-type">
+              <input type="radio" name="task" value="{{ task.id }}" {{ 'checked' if loop.first }}
+                     data-contract="{{ task.contract }}">
+              <span class="pc-type-top">
+                <span class="pc-type-name">{{ task.label }}</span>
+                <span class="pc-type-tag">{{ task.tag }}</span>
+              </span>
+              <span class="pc-type-desc">{{ task.blurb }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          <p class="pc-contract" data-type-contract>{{ tasks[0].contract }}</p>
+        </fieldset>
+      </div>
+
+      <fieldset class="pc-models" data-model-picker>
+        <legend class="pc-label">Model</legend>
+        {% for task in tasks %}
+        {% set group_active = loop.first %}
+        <div class="pc-model-group" data-task="{{ task.id }}"{% if not group_active %} hidden{% endif %}>
+          {% if model_choices.get(task.id) %}
+          <div class="pc-model-grid">
+            {% for m in model_choices[task.id] %}
+            <label class="pc-model">
+              <input type="radio" name="model_arch" value="{{ m.id }}" {{ 'checked' if loop.first }}
+                     {% if not group_active %}disabled{% endif %}>
+              <span class="pc-model-top">
+                <span class="pc-model-name">{{ m.name }}</span>
+                <span class="pc-model-tag">{{ m.tag }}</span>
+              </span>
+              <span class="pc-model-note">{{ m.note }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="pc-model-empty">No {{ task.label|lower }} model choices are available.</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </fieldset>
+    </div>
+
+    <footer class="pc-actions">
+      <button class="btn btn-ghost" type="button" data-close-project-create>Cancel</button>
+      <button class="btn btn-primary" type="submit">Create project</button>
+    </footer>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block footer %}
+<div class="dash-footer">
+  <p>QANN · CS-380 Artificial Neural Networks &amp; Deep Learning · Fall 2026</p>
+  <p>Flask · PyTorch · CPU fallback when no GPU is available</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var dialog = document.getElementById("project-create-dialog");
+  if (!dialog) return;
+  var nameInput = document.getElementById("pc-name");
+  var modelGroups = dialog.querySelectorAll(".pc-model-group");
+  var contractNote = dialog.querySelector("[data-type-contract]");
+
+  function syncModels() {
+    var picked = dialog.querySelector('input[name="task"]:checked');
+    var taskId = picked ? picked.value : "";
+    if (contractNote && picked) {
+      contractNote.textContent = picked.getAttribute("data-contract") || "";
+    }
+    modelGroups.forEach(function (group) {
+      var active = group.getAttribute("data-task") === taskId;
+      group.hidden = !active;
+      group.querySelectorAll("input").forEach(function (input) {
+        input.disabled = !active;
+      });
+    });
+  }
+
+  dialog.querySelectorAll('input[name="task"]').forEach(function (radio) {
+    radio.addEventListener("change", syncModels);
+  });
+  syncModels();
+
+  function open() {
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    if (nameInput) window.setTimeout(function () { nameInput.focus(); }, 40);
+  }
+
+  function close() {
+    if (typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+  }
+
+  document.querySelectorAll("[data-open-project-create]").forEach(function (btn) {
+    btn.addEventListener("click", open);
+  });
+  document.querySelectorAll("[data-close-project-create]").forEach(function (btn) {
+    btn.addEventListener("click", close);
+  });
+  dialog.addEventListener("click", function (event) {
+    if (event.target === dialog) close();
+  });
+  dialog.addEventListener("close", function () {
+    if (nameInput) nameInput.value = "";
+  });
+})();
+</script>
+{% endblock %}

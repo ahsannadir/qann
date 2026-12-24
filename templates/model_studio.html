@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - Model Studio{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
+{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="{{ url_for('dashboard') }}">Dashboard</a>
+  {% if project %}<a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>{% endif %}
+{% endblock %}
+
+{% block topcta %}
+  {% if project %}
+  <a class="btn btn-ghost" href="{{ url_for('project_models', project_id=project.id) }}">Back to project models</a>
+  {% else %}
+  <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Dashboard</a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+
+<script type="application/json" id="studio-spec">{{ spec | tojson }}</script>
+<script type="application/json" id="studio-versions">{{ versions | tojson }}</script>
+
+<div class="studio" id="studio"
+     data-save-url="{{ url_for('save_model') }}"
+     data-model-id="{{ model.id if model else '' }}"
+     data-project-id="{{ project.id if project else '' }}"
+     data-require-version="1"
+     data-model-base="{{ url_for('project_models', project_id=project.id) if project else '/models' }}">
+
+  <section class="studio-head">
+    <div class="studio-intro">
+      <h1>Model Studio</h1>
+      <p class="studio-sub">
+        This project fixed its architecture when it was created. Adjust its layers here — every
+        layer branches to the tensor it emits and what it costs, so a shape that does not fit is
+        visible before any training time is spent.
+      </p>
+    </div>
+    <div class="studio-actions">
+      <p class="studio-status" id="save-status" data-state="draft">
+        {% if model %}Saved {{ model.updated_str }}{% else %}Draft — not saved{% endif %}
+      </p>
+      <button class="btn btn-train" id="start-training" type="button" hidden>Start training</button>
+      <button class="btn btn-primary" id="save-model" type="button">Save model</button>
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <p class="flash flash-error studio-save-error" id="save-error" hidden></p>
+
+  <div class="studio-shell">
+
+    <aside class="studio-rail" aria-label="Model controls">
+
+      <section class="rail-block" data-block="version">
+        <header class="rail-head">
+          <h2>Version</h2>
+          <span class="rail-meta">frozen data</span>
+        </header>
+        <div class="field">
+          <label for="version-select">Dataset version</label>
+          <select id="version-select" {{ 'disabled' if model or not versions }}>
+            {% for group in version_groups %}
+            <optgroup label="{{ group.dataset }}">
+              {% for v in group.versions %}
+              <option value="{{ v.id }}" {{ 'selected' if spec.version_id == v.id or (not spec.version_id and selected_version_id == v.id) }}>
+                {{ v.label }} · {{ v.class_count or 0 }} classes · {{ v.images }} images{{ '' if v.prepared else ' · missing files' }}
+              </option>
+              {% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <p class="rail-note" id="version-note">
+          {% if model %}
+          This model is permanently linked to the frozen version it was built on. To
+          train on another version, duplicate the architecture into a new model.
+          {% else %}
+          The version sets input resolution, channels and class order. Saving the model
+          fixes that link.
+          {% endif %}
+        </p>
+      </section>
+
+      <section class="rail-block" data-block="model">
+        <header class="rail-head">
+          <h2>Model</h2>
+          <span class="rail-meta" id="model-source">from version</span>
+        </header>
+
+        <div class="field">
+          <label for="model-name">Name</label>
+          <input id="model-name" type="text" maxlength="80" autocomplete="off"
+                 value="{{ spec.name }}">
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="in-h">Height</label>
+            <input id="in-h" type="number" min="8" max="1024" step="1" value="{{ spec.input.height }}">
+          </div>
+          <div class="field">
+            <label for="in-w">Width</label>
+            <input id="in-w" type="number" min="8" max="1024" step="1" value="{{ spec.input.width }}">
+          </div>
+          <div class="field">
+            <label for="in-c">Channels</label>
+            <input id="in-c" type="number" min="1" max="4" step="1" value="{{ spec.input.channels }}">
+          </div>
+          <div class="field">
+            <label for="classes">Classes</label>
+            <input id="classes" type="number" min="2" max="10000" step="1" value="{{ spec.classes }}">
+          </div>
+        </div>
+
+        <div class="preset-row" role="group" aria-label="Input presets">
+          <button type="button" class="preset" data-preset="28,28,1,10">MNIST <span>28×28×1</span></button>
+          <button type="button" class="preset" data-preset="32,32,3,10">CIFAR-10 <span>32×32×3</span></button>
+          <button type="button" class="preset" data-preset="224,224,3,1000">ImageNet <span>224×224×3</span></button>
+        </div>
+
+        {% if model %}
+        <form class="studio-delete" action="{{ url_for('delete_model', model_id=model.id) }}" method="post"
+              onsubmit="return confirm('Delete “{{ model.name }}” and its architecture?')">
+          <button class="rail-link" type="submit">Delete this model</button>
+        </form>
+        {% endif %}
+      </section>
+
+      <section class="rail-block" data-block="palette">
+        <header class="rail-head">
+          <h2>Add layer</h2>
+          <span class="rail-meta" id="insert-hint">appends</span>
+        </header>
+        <div class="palette" id="palette">
+          <button type="button" data-type="conv2d" class="kind-conv">Conv2D</button>
+          <button type="button" data-type="activation" class="kind-act">Activation</button>
+          <button type="button" data-type="maxpool2d" class="kind-pool">MaxPool</button>
+          <button type="button" data-type="avgpool2d" class="kind-pool">AvgPool</button>
+          <button type="button" data-type="batchnorm" class="kind-norm">BatchNorm</button>
+          <button type="button" data-type="dropout" class="kind-reg">Dropout</button>
+          <button type="button" data-type="globalavgpool" class="kind-pool">Global pool</button>
+          <button type="button" data-type="flatten" class="kind-linear">Flatten</button>
+          <button type="button" data-type="dense" class="kind-linear">Dense</button>
+        </div>
+        <p class="rail-note">
+          A new layer inserts after the selected node. Use ↑ ↓ on a node to reorder, × to remove.
+        </p>
+      </section>
+
+      <section class="rail-block" id="inspector-block" data-block="inspector" hidden>
+        <header class="rail-head">
+          <h2>Layer</h2>
+          <span class="rail-meta" id="inspector-meta">—</span>
+        </header>
+        <div class="inspector" id="inspector"></div>
+      </section>
+
+      <section class="rail-block" data-block="training">
+        <header class="rail-head">
+          <h2>Training</h2>
+          <span class="rail-meta">travels with the spec</span>
+        </header>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="tr-optimizer">Optimizer</label>
+            <select id="tr-optimizer" data-training="optimizer">
+              {% for value, name in [('adam', 'Adam'), ('adamw', 'AdamW'), ('sgd', 'SGD'), ('rmsprop', 'RMSprop')] %}
+              <option value="{{ value }}" {{ 'selected' if spec.training.optimizer == value }}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="tr-loss">Loss</label>
+            <select id="tr-loss" data-training="loss">
+              {% for value, name in [('cross_entropy', 'Cross entropy'), ('binary_cross_entropy', 'Binary CE'), ('mse', 'MSE')] %}
+              <option value="{{ value }}" {{ 'selected' if spec.training.loss == value }}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="tr-lr">Learning rate</label>
+            <input id="tr-lr" type="number" min="0.000001" max="1" step="0.0001"
+                   value="{{ spec.training.lr }}" data-training="lr">
+          </div>
+          <div class="field">
+            <label for="tr-batch">Batch size</label>
+            <input id="tr-batch" type="number" min="1" max="4096" step="1"
+                   value="{{ spec.training.batch_size }}" data-training="batch_size">
+          </div>
+          <div class="field">
+            <label for="tr-epochs">Epochs</label>
+            <input id="tr-epochs" type="number" min="1" max="500" step="1"
+                   value="{{ spec.training.epochs }}" data-training="epochs">
+          </div>
+          <div class="field">
+            <label for="tr-patience">Early stop</label>
+            <input id="tr-patience" type="number" min="0" max="50" step="1"
+                   value="{{ spec.training.patience }}" data-training="patience">
+          </div>
+        </div>
+      </section>
+
+    </aside>
+
+    <section class="studio-map" aria-label="Architecture map">
+
+      <div class="map-bar">
+        <p class="map-bar-label" id="arch-meta">—</p>
+        <dl class="map-stats">
+          <div><dt>trainable</dt><dd id="stat-params">—</dd></div>
+          <div><dt>images</dt><dd id="stat-images">—</dd></div>
+          <div><dt>fp32</dt><dd id="stat-size">—</dd></div>
+          <div><dt>macs</dt><dd id="stat-macs">—</dd></div>
+          <div><dt>output</dt><dd id="stat-output">—</dd></div>
+        </dl>
+      </div>
+
+      <div class="map-notes" id="arch-notes" hidden></div>
+
+      <div class="map-scroll" id="map-scroll">
+        <div class="map-canvas" id="map-canvas">
+          <svg class="map-wires" id="map-wires" xmlns="http://www.w3.org/2000/svg"
+               aria-hidden="true" focusable="false"></svg>
+          <div class="map-nodes" id="map-nodes"></div>
+        </div>
+      </div>
+
+      <ul class="legend" aria-label="Layer type key">
+        <li><span class="key kind-conv"></span>Convolution</li>
+        <li><span class="key kind-res"></span>Residual / dense block</li>
+        <li><span class="key kind-act"></span>Activation</li>
+        <li><span class="key kind-pool"></span>Pooling</li>
+        <li><span class="key kind-norm"></span>Normalization</li>
+        <li><span class="key kind-reg"></span>Regularization</li>
+        <li><span class="key kind-linear"></span>Dense / flatten</li>
+      </ul>
+
+      <section class="stage-panel" aria-label="Stage budget">
+        <header class="stage-head">
+          <h2>Stage budget</h2>
+          <span class="stage-meta" id="stage-meta">—</span>
+        </header>
+        <div class="stage-scroll">
+          <table class="stage-table">
+            <thead>
+              <tr>
+                <th scope="col">Stage</th>
+                <th scope="col">Layers</th>
+                <th scope="col">Shape</th>
+                <th scope="col">Params</th>
+                <th scope="col">Share</th>
+              </tr>
+            </thead>
+            <tbody id="stage-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+  </div>
+</div>
+
+<form id="train-form" class="train-launch" method="post" action="" hidden></form>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+{% endblock %}

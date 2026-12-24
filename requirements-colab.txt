@@ -1,0 +1,9 @@
+# QANN training core for Colab and local notebooks.
+# On Colab the platform's CUDA torch is already installed; do not pin a version here.
+numpy
+pandas
+pillow
+torch
+torchvision
+transformers
+ultralytics

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="QANN — a browser platform for constructing, training, evaluating, and using deep neural networks.">
+  <title>{% block title %}QANN - Train neural networks in the browser{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FAFAFA'/%3E%3Ctext x='16' y='23' font-family='sans-serif' font-size='19' font-weight='700' fill='%23050505' text-anchor='middle'%3EQ%3C/text%3E%3C/svg%3E">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/syne-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/jakarta-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  {% block head %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/design.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <a class="wordmark" href="/">
+      <span class="wordmark-text">QANN<span class="wordmark-sub">Neural networks, end to end</span></span>
+    </a>
+    <nav class="topbar-nav" aria-label="Sections">
+      {% block topnav %}
+      <a href="#workflow">Workflow</a>
+      <a href="#architectures">Architectures</a>
+      <a href="#metrics">Metrics</a>
+      <a href="#limits">Limits</a>
+      <a href="/dashboard">Dashboard</a>
+      {% endblock %}
+    </nav>
+    <div class="topbar-tools">
+      {% block topcta %}<a class="btn btn-ghost" href="/dashboard">Open the dashboard</a>{% endblock %}
+    </div>
+  </header>
+
+  <main id="main">
+    {% block content %}{% endblock %}
+  </main>
+
+  {# Pages without footer content skip the element entirely, so the workspace
+     does not end in a bare rule and an empty band. #}
+  {% set footer_body %}{% block footer %}{% endblock %}{% endset %}
+  {% if footer_body|trim %}
+  <footer class="footer">{{ footer_body }}</footer>
+  {% endif %}
+
+  <script src="{{ url_for('static', filename='js/panel.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/flash.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/theme.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

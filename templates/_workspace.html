@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
+  {{ super() }}
+{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="{{ url_for('dashboard') }}">All projects</a>
+{% endblock %}
+
+{% block topcta %}
+  {% if project %}
+  <a class="btn btn-ghost" href="{{ url_for('project', project_id=project.id) }}">Project overview</a>
+  {% else %}
+  <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Dashboard</a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="workspace{% if not project %} workspace-bare{% endif %}">
+  {% if project %}{% include "_pipeline_nav.html" %}{% endif %}
+  <div class="ws-main">
+    {% block workspace %}{% endblock %}
+  </div>
+</div>
+{% endblock %}
