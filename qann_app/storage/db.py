@@ -18,11 +18,20 @@ PROJECT_TASK_CHECK = (
 )
 
 SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS users (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_sub TEXT NOT NULL UNIQUE,
+    email      TEXT NOT NULL,
+    name       TEXT,
+    picture    TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS projects (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
     task       TEXT NOT NULL {PROJECT_TASK_CHECK},
     model_arch TEXT,
+    user_id    INTEGER,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS datasets (
@@ -220,11 +229,19 @@ def _migrate_project_model(conn):
         conn.execute("ALTER TABLE projects ADD COLUMN model_arch TEXT")
 
 
+def _migrate_project_user(conn):
+    """Projects now belong to an account; older tables have no owner column."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)")}
+    if "user_id" not in columns:
+        conn.execute("ALTER TABLE projects ADD COLUMN user_id INTEGER")
+
+
 def init_db(path):
     with connect(path) as conn:
         conn.executescript(SCHEMA)
         _migrate_project_tasks(conn)
         _migrate_project_model(conn)
+        _migrate_project_user(conn)
     # Training threads die with the server process, so a run left queued or
     # running by a previous process can never make progress again. A run that
     # still has a live Colab job is training elsewhere and must keep going.
@@ -236,22 +253,59 @@ def init_db(path):
         )
 
 
+# ------------------------------------------------------------------- users
+
+def get_user(path, user_id):
+    with connect(path) as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def upsert_user(path, google_sub, email, name, picture, created_at):
+    """Create or refresh the account for a Google subject; returns (id, created)."""
+    with connect(path) as conn:
+        row = conn.execute(
+            "SELECT id FROM users WHERE google_sub = ?", (google_sub,)
+        ).fetchone()
+        if row is not None:
+            conn.execute(
+                "UPDATE users SET email = ?, name = ?, picture = ? WHERE id = ?",
+                (email, name, picture, row["id"]),
+            )
+            return int(row["id"]), False
+        cur = conn.execute(
+            "INSERT INTO users (google_sub, email, name, picture, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (google_sub, email, name, picture, created_at),
+        )
+        return int(cur.lastrowid), True
+
+
+def update_user_name(path, user_id, name):
+    with connect(path) as conn:
+        conn.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
+
+
+def claim_unowned_projects(path, user_id):
+    """Give projects made before accounts existed to the first account."""
+    with connect(path) as conn:
+        conn.execute("UPDATE projects SET user_id = ? WHERE user_id IS NULL", (user_id,))
+
+
 # ------------------------------------------------------------------ projects
 
-def insert_project(path, name, task, created_at, model_arch=None):
+def insert_project(path, name, task, created_at, model_arch=None, user_id=None):
     with connect(path) as conn:
         cur = conn.execute(
-            "INSERT INTO projects (name, task, model_arch, created_at)"
-            " VALUES (?, ?, ?, ?)",
-            (name, task, model_arch, created_at),
+            "INSERT INTO projects (name, task, model_arch, user_id, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (name, task, model_arch, user_id, created_at),
         )
         return cur.lastrowid
 
 
-def list_projects(path):
-    with connect(path) as conn:
-        rows = conn.execute(
-            """
+def list_projects(path, user_id=None):
+    sql = """
             SELECT p.*,
                    (SELECT COUNT(*) FROM datasets d WHERE d.project_id = p.id) AS n_datasets,
                    (SELECT COUNT(*) FROM versions v WHERE v.project_id = p.id) AS n_versions,
@@ -259,9 +313,14 @@ def list_projects(path):
                    (SELECT COALESCE(SUM(d.size_bytes), 0) FROM datasets d
                      WHERE d.project_id = p.id) AS stored_bytes
             FROM projects p
-            ORDER BY p.id DESC
             """
-        ).fetchall()
+    params = ()
+    if user_id is not None:
+        sql += " WHERE p.user_id = ?"
+        params = (user_id,)
+    sql += " ORDER BY p.id DESC"
+    with connect(path) as conn:
+        rows = conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]
 
 

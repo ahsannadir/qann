@@ -1,11 +1,21 @@
 -- QANN schema for Cloudflare D1. Keep in sync with db.py's SCHEMA.
 -- Apply with:  cf d1 execute qann-db --file schema.sql
 
+CREATE TABLE IF NOT EXISTS users (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_sub TEXT NOT NULL UNIQUE,
+    email      TEXT NOT NULL,
+    name       TEXT,
+    picture    TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS projects (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
     task       TEXT NOT NULL CHECK (task IN ('image_classification', 'text_classification', 'object_detection')),
     model_arch TEXT,
+    user_id    INTEGER,
     created_at TEXT NOT NULL
 );
 

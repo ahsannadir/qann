@@ -31,6 +31,7 @@ WORKER = ROOT / "worker"
 MODULES = [
     "app.py",
     "qann_app/__init__.py",
+    "qann_app/accounts.py",
     "qann_app/datasets.py",
     "qann_app/storage/__init__.py",
     "qann_app/storage/cloud.py",
@@ -55,7 +56,7 @@ PACKAGES = [
 # `/api/jobs/<id>/app` (local app) and `/qann.zip` (the client package).
 SOURCE_FILES = [
     "app.py",
-    "qann_app/__init__.py", "qann_app/datasets.py",
+    "qann_app/__init__.py", "qann_app/accounts.py", "qann_app/datasets.py",
     "qann_app/storage/__init__.py", "qann_app/storage/cloud.py",
     "qann_app/storage/db.py",
     "qann_app/specs/__init__.py", "qann_app/specs/detection_spec.py",

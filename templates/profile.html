@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - Profile{% endblock %}
+
+{% block topnav %}
+  <a href="/dashboard">Projects</a>
+  <a href="#settings">Settings</a>
+  <a href="#account">Account</a>
+{% endblock %}
+
+{% block topcta %}
+  <a class="btn btn-ghost" href="/dashboard">Open the dashboard</a>
+{% endblock %}
+
+{% block content %}
+<div class="dash profile">
+
+  <header class="dash-head">
+    <div class="dash-intro profile-intro">
+      <span class="profile-avatar" aria-hidden="true">
+        {% if user.picture %}<img src="{{ user.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ (user.name or user.email)[:1]|upper }}{% endif %}
+      </span>
+      <div>
+        <h1>{{ user.name or user.email }}</h1>
+        <p class="dash-sub">{{ user.email }}{% if joined_str %} · joined {{ joined_str }}{% endif %}</p>
+      </div>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <section class="dash-section" id="settings" aria-labelledby="settings-title">
+    <div class="dash-section-head">
+      <div>
+        <h2 id="settings-title">Settings</h2>
+        <p class="dash-lead">
+          Your name shows in the top bar. Your email address comes from Google and
+          cannot be changed here.
+        </p>
+      </div>
+    </div>
+
+    <form class="profile-form" action="{{ url_for('profile') }}" method="post">
+      <div class="form-row">
+        <label for="profile-name">Display name</label>
+        <input id="profile-name" name="name" type="text" maxlength="80" required
+               value="{{ user.name or '' }}" autocomplete="name" placeholder="Your name">
+      </div>
+      <div class="form-row">
+        <label for="profile-email">Email (from Google)</label>
+        <input id="profile-email" type="text" value="{{ user.email }}" readonly disabled>
+      </div>
+      <div class="profile-actions">
+        <button class="btn btn-primary" type="submit">Save changes</button>
+        <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="dash-section" id="account" aria-labelledby="account-title">
+    <div class="dash-section-head">
+      <div>
+        <h2 id="account-title">Account</h2>
+        <p class="dash-lead">
+          Signed in with Google. Your projects and data are private to this account.
+        </p>
+      </div>
+    </div>
+
+    <dl class="dash-stats profile-stats">
+      <div><dt>Projects</dt><dd>{{ n_projects }}</dd></div>
+      <div><dt>Datasets</dt><dd>{{ n_datasets }}</dd></div>
+      <div><dt>Versions</dt><dd>{{ n_versions }}</dd></div>
+      <div><dt>Models</dt><dd>{{ n_models }}</dd></div>
+    </dl>
+
+    <form action="{{ url_for('logout') }}" method="post">
+      <button class="btn btn-ghost" type="submit">Sign out</button>
+    </form>
+  </section>
+
+</div>
+{% endblock %}

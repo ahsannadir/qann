@@ -460,6 +460,99 @@ input[type="radio"] {
   gap: 12px;
 }
 
+.topbar-auth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.topbar-user {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.topbar-user:hover {
+  color: var(--ink-strong);
+  text-decoration: underline;
+}
+
+/* ---------- Google sign-in button ---------- */
+
+.google-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.google-mark {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- profile ---------- */
+
+.profile-intro {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.profile-intro h1 {
+  overflow-wrap: anywhere;
+}
+
+.profile-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 460px;
+}
+
+.profile-form input[readonly] {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.profile-stats {
+  margin: 4px 0 6px;
+}
+
 .topbar .btn {
   padding: 8px 14px;
   font-size: 0.8125rem;

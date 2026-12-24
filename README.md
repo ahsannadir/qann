@@ -39,6 +39,26 @@ python -m venv .venv
 Open <http://127.0.0.1:5000>. The app keeps its SQLite database and files in
 `data/`.
 
+## Accounts (Continue with Google)
+
+Sign-in uses Google OAuth 2.0 directly; there is no password to store. The
+landing page is public. Every other page needs an account, and each account
+sees only its own projects. Projects made before accounts existed go to the
+first account that signs in.
+
+Local runs read the Google web client from `.env` (gitignored):
+
+```bash
+GOOGLE_CLIENT_ID=639471072670-11g5mo18lqt141bav516s79aqqk8akli.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<client secret from Google Cloud>
+```
+
+In Google Cloud, add the exact callback URLs to the web client:
+`http://127.0.0.1:5000/auth/google/callback`, `http://localhost:5000/auth/google/callback`
+and `https://qann.dev/auth/google/callback`. While the OAuth app is in
+Testing, add each test Google address under Google Auth Platform → Audience →
+Test users.
+
 ## Train on Colab or another GPU machine
 
 Install the client from your QANN site:
@@ -77,6 +97,7 @@ database and an R2 bucket. Production is served on <https://qann.dev>.
 npm install
 cf d1 execute qann-db --file schema.sql
 cf workers secrets put SESSION_SECRET
+cf workers secrets put GOOGLE_CLIENT_SECRET
 .venv/bin/python scripts/stage_worker.py
 cf deploy
 ```

@@ -23,9 +23,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from flask import (Flask, Response, flash, jsonify, redirect, render_template, request,
-                   url_for)
+from flask import (Flask, Response, flash, g, jsonify, redirect, render_template, request,
+                   session, url_for)
 
+from qann_app import accounts as qa
 from qann_app import datasets as qd
 from qann_app.specs import detection_spec as qy
 from qann_app.specs import model_spec as qm
@@ -35,6 +36,27 @@ from qann_app.storage import db as qdb
 
 # Training (torch), inference and text_training are imported only in local mode:
 # the Worker has no torch, NumPy or Pillow, and training runs on Colab instead.
+
+
+def _load_dotenv(path):
+    """Local runs read KEY=VALUE pairs from .env; real env vars win."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+if not cloud.ACTIVE:
+    _load_dotenv(Path(__file__).resolve().parent / ".env")
 
 app = Flask(__name__, static_folder=("static" if not cloud.ACTIVE else None))
 # A Worker may not draw randomness while starting, so cloud mode takes the key
@@ -102,6 +124,20 @@ TRAIN_BACKEND = os.environ.get("QANN_TRAIN_BACKEND", "local").strip().lower()
 JOB_LEASE_SECONDS = 600
 JOB_TTL_HOURS = 24
 MAX_TEXT_CHARS = 20_000
+
+# Google sign-in credentials: local runs read the environment (.env), the
+# hosted Worker reads bindings from cloudflare.config.ts.
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+def _setting(name):
+    if cloud.ACTIVE:
+        return (cloud.env_text(name) or "").strip()
+    return (os.environ.get(name) or "").strip()
+
+
+def google_configured():
+    return bool(_setting("GOOGLE_CLIENT_ID") and _setting("GOOGLE_CLIENT_SECRET"))
 
 # A project task fixes the data contract: accepted files, preprocessing options,
 # model families and the meaning of a class. Modality is derived, never stored.
@@ -591,9 +627,11 @@ def _text_contract_for_version(version_id):
 def _model_views(rows=None):
     versions = {row["id"]: row for row in qdb.list_versions(DB_PATH)}
     datasets = {row["id"]: row for row in qdb.list_datasets(DB_PATH)}
-    projects = {row["id"]: row for row in qdb.list_projects(DB_PATH)}
+    projects = {row["id"]: row for row in qdb.list_projects(DB_PATH, user_id=_account_id())}
     views = []
-    for row in (qdb.list_models(DB_PATH) if rows is None else rows):
+    if rows is None:
+        rows = [row for row in qdb.list_models(DB_PATH) if row["project_id"] in projects]
+    for row in rows:
         stats = json.loads(row["summary_json"])
         try:
             spec = json.loads(row["spec_json"])
@@ -641,7 +679,7 @@ def _model_views(rows=None):
 
 def _project_views():
     views = []
-    for row in qdb.list_projects(DB_PATH):
+    for row in qdb.list_projects(DB_PATH, user_id=_account_id()):
         view = _decorate_project(row)
         view["stored_str"] = human_size(row["stored_bytes"])
         views.append(view)
@@ -872,6 +910,220 @@ def _render_project(project_id, template, active, **kwargs):
 
 def _model_studio_href(model):
     return url_for("project_model", project_id=model["project_id"], model_id=model["id"])
+
+
+# ---------------------------------------------------------------- accounts
+
+# Pages anyone may open without signing in. Job API routes are not listed
+# because they carry their own job key and are called by the `qann` library.
+PUBLIC_ENDPOINTS = {"index", "login", "google_login", "google_callback",
+                    "logout", "static", "qann_zip"}
+_UNSET = object()
+
+
+def _current_user():
+    cached = g.get("user", _UNSET)
+    if cached is not _UNSET:
+        return cached
+    user = None
+    uid = session.get("user_id")
+    if isinstance(uid, int):
+        user = qdb.get_user(DB_PATH, uid)
+        if user is None:
+            session.pop("user_id", None)
+    g.user = user
+    return user
+
+
+def _account_id():
+    """Current account id, or None outside a signed-in request."""
+    try:
+        user = _current_user()
+    except RuntimeError:
+        return None
+    return user["id"] if user else None
+
+
+def _safe_next(target):
+    target = (target or "").strip()
+    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return None
+
+
+def _owns_project(project_id):
+    user = _current_user()
+    if user is None or project_id is None:
+        return False
+    project = qdb.get_project(DB_PATH, project_id)
+    if project is None:
+        return True  # let the route report "no longer exists"
+    return project.get("user_id") == user["id"]
+
+
+def _route_project_id(view_args):
+    """Project a routed resource belongs to, or None when there is no id."""
+    if "project_id" in view_args:
+        return view_args["project_id"]
+    if "model_id" in view_args:
+        row = qdb.get_model(DB_PATH, view_args["model_id"])
+        return row["project_id"] if row else None
+    if "run_id" in view_args:
+        row = qdb.get_run(DB_PATH, view_args["run_id"])
+        return row["project_id"] if row else None
+    if "dataset_id" in view_args:
+        row = qdb.get_dataset(DB_PATH, view_args["dataset_id"])
+        return row["project_id"] if row else None
+    return None
+
+
+@app.before_request
+def _account_guard():
+    endpoint = request.endpoint or ""
+    if endpoint in PUBLIC_ENDPOINTS or endpoint.startswith("api_job"):
+        return None
+    user = _current_user()
+    if user is None:
+        if endpoint == "run_state":
+            return jsonify({"error": "Sign in to continue."}), 401
+        target = _safe_next(request.full_path.rstrip("?")) if request.method == "GET" else None
+        return redirect(url_for("login", next=target) if target else url_for("login"))
+
+    project_id = _route_project_id(request.view_args or {})
+    if endpoint == "save_model":
+        payload = request.get_json(silent=True) or {}
+        model_id = payload.get("id")
+        if isinstance(model_id, int):
+            row = qdb.get_model(DB_PATH, model_id)
+            project_id = row["project_id"] if row else None
+            if row is not None and not _owns_project(project_id):
+                return jsonify({"ok": False, "errors": [{"index": None,
+                    "message": "That model belongs to another account."}]}), 403
+        if project_id is None:
+            try:
+                project_id = int(payload.get("project_id"))
+            except (TypeError, ValueError):
+                project_id = None
+    if project_id is not None and not _owns_project(project_id):
+        if endpoint == "save_model":
+            return jsonify({"ok": False, "errors": [{"index": None,
+                "message": "That project belongs to another account."}]}), 403
+        flash("That belongs to another account.", "error")
+        return redirect(url_for("dashboard"))
+    return None
+
+
+@app.context_processor
+def _account_context():
+    return {
+        "current_user": _current_user(),
+        "google_configured": google_configured(),
+    }
+
+
+@app.route("/login")
+def login():
+    if _current_user() is not None:
+        return redirect(url_for("dashboard"))
+    return render_template("login.html", next=_safe_next(request.args.get("next")))
+
+
+@app.route("/auth/google")
+def google_login():
+    if not google_configured():
+        flash("Google sign-in is not set up on this server yet.", "error")
+        return redirect(url_for("login"))
+    state = secrets.token_urlsafe(24)
+    session["oauth_state"] = state
+    session["oauth_next"] = _safe_next(request.args.get("next"))
+    redirect_uri = url_for("google_callback", _external=True)
+    return redirect(qa.authorize_url(_setting("GOOGLE_CLIENT_ID"), redirect_uri, state))
+
+
+@app.route("/auth/google/callback")
+def google_callback():
+    expected = session.pop("oauth_state", None)
+    next_url = _safe_next(session.pop("oauth_next", None))
+    state = request.args.get("state") or ""
+    if request.args.get("error"):
+        flash("Google sign-in was cancelled.", "error")
+        return redirect(url_for("login"))
+    if not expected or not state or not hmac.compare_digest(str(state), str(expected)):
+        flash("The sign-in link expired. Try again.", "error")
+        return redirect(url_for("login"))
+    code = request.args.get("code") or ""
+    if not code:
+        flash("Google did not return a sign-in code. Try again.", "error")
+        return redirect(url_for("login"))
+    if not google_configured():
+        flash("Google sign-in is not set up on this server yet.", "error")
+        return redirect(url_for("login"))
+    redirect_uri = url_for("google_callback", _external=True)
+    try:
+        access_token = qa.exchange_code(
+            _setting("GOOGLE_CLIENT_ID"), _setting("GOOGLE_CLIENT_SECRET"),
+            redirect_uri, code,
+        )
+        info = qa.fetch_userinfo(access_token)
+    except qa.GoogleAuthError as exc:
+        flash(f"Google sign-in failed: {exc}", "error")
+        return redirect(url_for("login"))
+    google_sub = str(info.get("sub") or "").strip()
+    email = str(info.get("email") or "").strip()
+    if not google_sub or not email:
+        flash("Google did not share an email address for this account.", "error")
+        return redirect(url_for("login"))
+    if info.get("email_verified") is False:
+        flash("This Google email address is not verified.", "error")
+        return redirect(url_for("login"))
+    created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    user_id, is_new = qdb.upsert_user(
+        DB_PATH, google_sub, email, info.get("name") or email,
+        info.get("picture"), created,
+    )
+    if is_new:
+        # Projects made before accounts existed go to the first account.
+        qdb.claim_unowned_projects(DB_PATH, user_id)
+    session.clear()
+    session["user_id"] = user_id
+    session.permanent = True
+    g.user = qdb.get_user(DB_PATH, user_id)
+    flash(f"Signed in as {email}.", "success")
+    return redirect(next_url or url_for("dashboard"))
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.pop("user_id", None)
+    g.user = None
+    return redirect(url_for("index"))
+
+
+@app.route("/profile", methods=["GET", "POST"])
+def profile():
+    user = _current_user()
+    if request.method == "POST":
+        name = " ".join((request.form.get("name") or "").split())
+        if not name:
+            flash("Give your profile a name.", "error")
+            return redirect(url_for("profile"))
+        if len(name) > 80:
+            flash("Keep your name to 80 characters or fewer.", "error")
+            return redirect(url_for("profile"))
+        qdb.update_user_name(DB_PATH, user["id"], name)
+        g.user = qdb.get_user(DB_PATH, user["id"])
+        flash("Profile saved.", "success")
+        return redirect(url_for("profile"))
+    projects = qdb.list_projects(DB_PATH, user_id=user["id"])
+    return render_template(
+        "profile.html",
+        user=user,
+        joined_str=_stamp(user["created_at"]) if user.get("created_at") else "",
+        n_projects=len(projects),
+        n_datasets=sum(p["n_datasets"] for p in projects),
+        n_versions=sum(p["n_versions"] for p in projects),
+        n_models=sum(p["n_models"] for p in projects),
+    )
 
 
 # ---------------------------------------------------------------- dashboard
@@ -1794,7 +2046,7 @@ def api_job_infer_result(job_id, request_id):
 # Files that make up the local app (served as source, never as data).
 APP_SOURCE_FILES = (
     "app.py",
-    "qann_app/__init__.py", "qann_app/datasets.py",
+    "qann_app/__init__.py", "qann_app/accounts.py", "qann_app/datasets.py",
     "qann_app/storage/__init__.py", "qann_app/storage/cloud.py",
     "qann_app/storage/db.py",
     "qann_app/specs/__init__.py", "qann_app/specs/detection_spec.py",
@@ -2805,7 +3057,8 @@ def create_project():
     if choice is None:
         model_arch = None
     created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    project_id = qdb.insert_project(DB_PATH, name, task, created, model_arch)
+    project_id = qdb.insert_project(DB_PATH, name, task, created, model_arch,
+                                    _current_user()["id"])
     label = TASKS[task]["label"]
     suffix = f" · {choice['name']}" if choice else ""
     flash(f"Project “{name}” created as {label}{suffix} — upload its first dataset.",

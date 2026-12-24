@@ -29,7 +29,15 @@
       {% endblock %}
     </nav>
     <div class="topbar-tools">
+      {% if current_user %}
       {% block topcta %}<a class="btn btn-ghost" href="/dashboard">Open the dashboard</a>{% endblock %}
+      <form class="topbar-auth" action="{{ url_for('logout') }}" method="post">
+        <a class="topbar-user" href="{{ url_for('profile') }}" title="Open profile — {{ current_user.email }}">{{ current_user.name or current_user.email }}</a>
+        <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+      </form>
+      {% else %}
+      <a class="btn btn-ghost" href="{{ url_for('login') }}">Sign in</a>
+      {% endif %}
     </div>
   </header>
 
