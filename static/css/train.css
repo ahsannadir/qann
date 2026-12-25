@@ -120,6 +120,311 @@
   }
 }
 
+/* ---------- online training (Colab) ---------- */
+
+.colab-panel {
+  gap: 16px;
+  padding: 20px 22px 22px;
+}
+
+.colab-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.colab-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.colab-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--edge-soft);
+  border-radius: 9px;
+  background: var(--field);
+}
+
+.colab-logo svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+.colab-kicker {
+  margin: 0 0 3px;
+  max-width: none;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.colab-head h2 {
+  margin: 0;
+  max-width: none;
+  font-family: var(--sans);
+  font-size: 1.05rem;
+  line-height: 1.15;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+  text-wrap: wrap;
+}
+
+.colab-job {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-2);
+}
+
+.colab-job[data-status="training"],
+.colab-job[data-status="claimed"],
+.colab-job[data-status="uploading"] {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.colab-intro {
+  margin: 0;
+  max-width: 74ch;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.colab-intro code,
+.colab-step-note code,
+.colab-foot code {
+  padding: 1px 5px;
+  border: 1px solid var(--edge-soft);
+  border-radius: 4px;
+  background: var(--field);
+  font-family: var(--mono);
+  font-size: 0.86em;
+  color: var(--train-ink);
+}
+
+.colab-foot {
+  margin: 0;
+  max-width: 78ch;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.colab-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.colab-step {
+  padding: 14px 16px 16px;
+  border: 1px solid var(--edge-soft);
+  border-radius: var(--radius-lg);
+  background: var(--field-muted);
+}
+
+.colab-step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.colab-step-num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--accent-line);
+  border-radius: 50%;
+  background: var(--accent-wash);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--accent);
+}
+
+.colab-step-head h3 {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 0.92rem;
+  line-height: 1.25;
+  font-weight: 620;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  text-wrap: wrap;
+}
+
+.colab-step-note {
+  margin: 8px 0 10px;
+  max-width: 76ch;
+  font-family: var(--sans);
+  font-size: 0.83rem;
+  line-height: 1.62;
+  color: var(--ink-2);
+}
+
+.code-block {
+  border: 1px solid var(--edge-soft);
+  border-radius: 8px;
+  background: var(--field);
+  overflow: hidden;
+}
+
+.code-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px 5px 12px;
+  border-bottom: 1px solid var(--edge-soft);
+  background: var(--surface-deep);
+}
+
+.code-lang {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.code-copy {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  line-height: 1.4;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.code-copy:hover {
+  color: var(--ink);
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+
+.code-copy:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.code-copy[data-state="copied"] {
+  color: var(--data-good);
+  border-color: var(--good-line);
+}
+
+.code-copy[data-state="failed"] {
+  color: var(--danger);
+  border-color: var(--danger-edge);
+}
+
+.code-block .colab-snippet {
+  height: auto;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.78rem;
+  line-height: 1.75;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.colab-snippet code {
+  font-family: inherit;
+  color: var(--train-ink);
+}
+
+.colab-snippet .tok-kw {
+  color: var(--purple);
+}
+
+.colab-snippet .tok-str {
+  color: var(--green);
+}
+
+.colab-snippet .tok-num {
+  color: var(--orange);
+}
+
+.colab-snippet .tok-comment {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.colab-snippet .tok-mod {
+  color: var(--blue);
+}
+
+.colab-snippet .tok-fn {
+  color: var(--gold);
+}
+
+.colab-snippet .tok-cmd {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.colab-local {
+  padding: 0 16px;
+  border: 1px solid var(--edge-soft);
+  border-radius: var(--radius-lg);
+  background: var(--field-muted);
+}
+
+.colab-local summary {
+  padding: 12px 0;
+  font-family: var(--sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.colab-local summary:hover {
+  color: var(--ink);
+}
+
+.colab-local summary:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.colab-local[open] {
+  padding-bottom: 14px;
+}
+
 /* ---------- measured figures ---------- */
 
 .run-stats {

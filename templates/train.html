@@ -57,27 +57,88 @@
   {% endwith %}
 
   {% if job %}
-  <section class="run-panel colab-panel" id="colab-panel" data-job-id="{{ job.id }}">
-    <header class="panel-head">
-      <h2>Train with the qann library</h2>
-      <p class="panel-note">job <span id="job-status" data-status="{{ job_status }}">{{ job_status|replace('_', ' ') }}</span></p>
+  <section class="run-panel colab-panel" id="colab-panel" data-job-id="{{ job.id }}" aria-labelledby="colab-title">
+    <header class="colab-head">
+      <div class="colab-brand">
+        <span class="colab-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" focusable="false">
+            <path d="M8 17a8 8 0 0 1 8-8h8" fill="none" stroke="#f29900" stroke-width="4" stroke-linecap="round"/>
+            <path d="M24 15a8 8 0 0 1-8 8H8" fill="none" stroke="#fbbc04" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <p class="colab-kicker">Online training · Google Colab</p>
+          <h2 id="colab-title">Train with the qann library</h2>
+        </div>
+      </div>
+      <p class="panel-note">job <span class="colab-job" id="job-status" data-status="{{ job_status }}">{{ job_status|replace('_', ' ') }}</span></p>
     </header>
-    <p class="panel-note">This run waits for a trainer. Install the <code>qann</code> library, then call it with the job id and key below. It downloads the dataset and trainer, trains on a GPU or CPU, then uploads the checkpoint here. The key is shown once — save it now.</p>
+
+    <p class="colab-intro">This run waits for a trainer. Install the <code>qann</code> library, then call it with the job id and key below. It downloads the dataset and trainer, trains on a GPU or CPU, then uploads the checkpoint here. The key is shown once — save it now.</p>
+
     {% if job_snippet %}
-    <p class="panel-note">Install the library once (in Colab, put <code>!</code> before <code>pip</code>):</p>
-    <pre class="log-console colab-snippet" id="install-snippet"><code>pip install "{{ install_url }}"</code></pre>
-    <p class="panel-note">Then run the job from Python, a notebook cell or the terminal:</p>
-    <pre class="log-console colab-snippet" id="job-snippet"><code>{{ job_snippet }}</code></pre>
-    <p class="panel-note">After training finishes, run inference from the same Colab session in a second cell (leave it running):</p>
-    <pre class="log-console colab-snippet" id="serve-snippet"><code>{{ serve_snippet }}</code></pre>
-    <p class="panel-note">The predict page then sends each image or text to this cell and shows the answer. The checkpoint stays in the Colab runtime.</p>
-    <p class="panel-note">Training needs numpy, pandas, pillow, torch, torchvision, transformers and ultralytics. Colab already has most of them.</p>
-    <p class="panel-note">To run QANN on your own machine instead, download <code>app.py</code> and your data with the same library:</p>
-    <pre class="log-console colab-snippet" id="app-snippet"><code>import qann
+    <ol class="colab-steps">
+      <li class="colab-step">
+        <div class="colab-step-head">
+          <span class="colab-step-num" aria-hidden="true">1</span>
+          <h3>Install the library once</h3>
+        </div>
+        <p class="colab-step-note">Run this in a Colab cell. In Colab, put <code>!</code> before <code>pip</code>.</p>
+        <div class="code-block" data-lang="shell">
+          <div class="code-block-bar">
+            <span class="code-lang">shell</span>
+            <button class="code-copy" type="button" aria-label="Copy install command">Copy</button>
+          </div>
+          <pre class="colab-snippet" id="install-snippet"><code>pip install "{{ install_url }}"</code></pre>
+        </div>
+      </li>
+      <li class="colab-step">
+        <div class="colab-step-head">
+          <span class="colab-step-num" aria-hidden="true">2</span>
+          <h3>Run the job</h3>
+        </div>
+        <p class="colab-step-note">Start the run from Python, a notebook cell or the terminal. Keep this page open — the live console updates while it trains.</p>
+        <div class="code-block" data-lang="python">
+          <div class="code-block-bar">
+            <span class="code-lang">python</span>
+            <button class="code-copy" type="button" aria-label="Copy training command">Copy</button>
+          </div>
+          <pre class="colab-snippet" id="job-snippet"><code>{{ job_snippet }}</code></pre>
+        </div>
+      </li>
+      <li class="colab-step">
+        <div class="colab-step-head">
+          <span class="colab-step-num" aria-hidden="true">3</span>
+          <h3>Serve inference after training</h3>
+        </div>
+        <p class="colab-step-note">Run this in a second Colab cell in the same session and leave it running. The predict page then sends each image or text to this cell and shows the answer. The checkpoint stays in the Colab runtime.</p>
+        <div class="code-block" data-lang="python">
+          <div class="code-block-bar">
+            <span class="code-lang">python</span>
+            <button class="code-copy" type="button" aria-label="Copy inference command">Copy</button>
+          </div>
+          <pre class="colab-snippet" id="serve-snippet"><code>{{ serve_snippet }}</code></pre>
+        </div>
+      </li>
+    </ol>
+
+    <details class="colab-local">
+      <summary>Run QANN on your own machine instead</summary>
+      <p class="colab-step-note">Download <code>app.py</code> and your data with the same library:</p>
+      <div class="code-block" data-lang="python">
+        <div class="code-block-bar">
+          <span class="code-lang">python</span>
+          <button class="code-copy" type="button" aria-label="Copy local app command">Copy</button>
+        </div>
+        <pre class="colab-snippet" id="app-snippet"><code>import qann
 {{ app_snippet }}</code></pre>
-    <p class="panel-note">Then <code>cd qann-local</code>, <code>pip install -r requirements.txt</code> and <code>python app.py</code>.</p>
+      </div>
+      <p class="colab-step-note">Then <code>cd qann-local</code>, <code>pip install -r requirements.txt</code> and <code>python app.py</code>.</p>
+    </details>
+
+    <p class="colab-foot">Training needs numpy, pandas, pillow, torch, torchvision, transformers and ultralytics. Colab already has most of them.</p>
     {% else %}
-    <p class="panel-note">The job key is not on this page anymore. Start training again to get a new snippet, or keep the key you saved when the job was created.</p>
+    <p class="colab-intro">The job key is not on this page anymore. Start training again to get a new snippet, or keep the key you saved when the job was created.</p>
     {% endif %}
   </section>
   {% endif %}

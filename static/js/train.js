@@ -740,6 +740,146 @@
     });
   }
 
+  /* -------------------------------------------------- colab snippets */
+
+  var PY_KEYWORDS = {
+    import: 1, from: 1, as: 1, def: 1, return: 1, for: 1, in: 1, while: 1,
+    if: 1, else: 1, elif: 1, not: 1, and: 1, or: 1, with: 1,
+    lambda: 1, pass: 1, break: 1, continue: 1, raise: 1, try: 1, except: 1,
+    None: 1, True: 1, False: 1
+  };
+  var SH_KEYWORDS = { install: 1, uninstall: 1, upgrade: 1 };
+
+  function escapeHtml(value) {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  /* Small tokenizer for the Colab snippets: enough for imports, calls,
+     strings, numbers and shell commands. It never changes the text, so a
+     copy reads the same code that is shown. */
+  function highlightCode(source, lang) {
+    var python = lang !== "shell";
+    var out = "";
+    var i = 0;
+    var length = source.length;
+
+    function isWord(ch) { return /[A-Za-z0-9_]/.test(ch); }
+
+    while (i < length) {
+      var ch = source.charAt(i);
+
+      if (python && ch === "#") {
+        var stop = source.indexOf("\n", i);
+        if (stop === -1) stop = length;
+        out += '<span class="tok-comment">' + escapeHtml(source.slice(i, stop)) + "</span>";
+        i = stop;
+        continue;
+      }
+
+      if (ch === '"' || ch === "'") {
+        var j = i + 1;
+        while (j < length) {
+          var c = source.charAt(j);
+          if (c === "\\") { j += 2; continue; }
+          if (c === ch) { j += 1; break; }
+          if (c === "\n") break;
+          j += 1;
+        }
+        out += '<span class="tok-str">' + escapeHtml(source.slice(i, j)) + "</span>";
+        i = j;
+        continue;
+      }
+
+      if (/[0-9]/.test(ch) && (i === 0 || !isWord(source.charAt(i - 1)))) {
+        var k = i;
+        while (k < length && /[0-9._]/.test(source.charAt(k))) k += 1;
+        out += '<span class="tok-num">' + escapeHtml(source.slice(i, k)) + "</span>";
+        i = k;
+        continue;
+      }
+
+      if (/[A-Za-z_]/.test(ch)) {
+        var m = i;
+        while (m < length && isWord(source.charAt(m))) m += 1;
+        var word = source.slice(i, m);
+        var next = source.charAt(m);
+        var cls = "";
+        if (python) {
+          if (PY_KEYWORDS[word]) cls = "tok-kw";
+          else if (next === ".") cls = "tok-mod";
+          else if (next === "(") cls = "tok-fn";
+        } else {
+          var line = source.slice(source.lastIndexOf("\n", i - 1) + 1, i);
+          if (SH_KEYWORDS[word]) cls = "tok-kw";
+          else if (/^\s*!?\s*$/.test(line)) cls = "tok-cmd";
+        }
+        out += cls
+          ? '<span class="' + cls + '">' + escapeHtml(word) + "</span>"
+          : escapeHtml(word);
+        i = m;
+        continue;
+      }
+
+      out += escapeHtml(ch);
+      i += 1;
+    }
+    return out;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (error) { ok = false; }
+      document.body.removeChild(area);
+      if (ok) resolve();
+      else reject(new Error("copy failed"));
+    });
+  }
+
+  function flashCopy(button, state, label) {
+    button.dataset.state = state;
+    button.textContent = label;
+    window.clearTimeout(button.copyTimer);
+    button.copyTimer = window.setTimeout(function () {
+      delete button.dataset.state;
+      button.textContent = "Copy";
+    }, 1800);
+  }
+
+  function enhanceSnippets() {
+    var blocks = root.querySelectorAll(".code-block");
+    Array.prototype.forEach.call(blocks, function (block) {
+      var codeEl = block.querySelector("pre code");
+      if (!codeEl) return;
+      var source = codeEl.textContent.replace(/\n+$/, "");
+      codeEl.innerHTML = highlightCode(source, block.dataset.lang || "python");
+    });
+
+    var buttons = root.querySelectorAll(".code-copy");
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.addEventListener("click", function () {
+        var block = button.closest(".code-block");
+        var codeEl = block && block.querySelector("pre code");
+        if (!codeEl) return;
+        copyText(codeEl.textContent).then(function () {
+          flashCopy(button, "copied", "Copied");
+        }, function () {
+          flashCopy(button, "failed", "Copy failed");
+        });
+      });
+    });
+  }
+
   /* ------------------------------------------------------------- polling */
 
   function render() {
@@ -807,6 +947,7 @@
 
   ["loss", "acc"].forEach(bindChartHover);
 
+  enhanceSnippets();
   render();
   poll();
 
