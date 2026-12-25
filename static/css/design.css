@@ -411,6 +411,12 @@ input[type="radio"] {
   padding: 24px var(--pad);
 }
 
+/* Workspace pages use a 1420px grid; keep the masthead on the same measure
+   so the wordmark and actions line up with the rail and content below. */
+body:has(.workspace) .topbar {
+  max-width: 1420px;
+}
+
 .wordmark {
   flex-direction: row;
   align-items: baseline;
