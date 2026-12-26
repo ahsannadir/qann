@@ -400,6 +400,92 @@ class _DenseBlock(nn.Module):
         return x
 
 
+PRETRAINED_ARCHITECTURES = {
+    "mobilenetv2": "mobilenet_v2",
+    "resnet18": "resnet18",
+    "resnet34": "resnet34",
+    "resnet50": "resnet50",
+    "densenet121": "densenet121",
+    "vgg16": "vgg16",
+}
+
+
+def _leaf_modules(model):
+    """Parameter-bearing leaf modules in the order the graph applies them."""
+    return [module for _, module in model.named_modules()
+            if list(module.parameters(recurse=False))]
+
+
+def load_pretrained_weights(model, spec):
+    """Copy ImageNet weights into a preset graph, leaving the task head fresh.
+
+    The studio presets rebuild the published torchvision block layouts layer for
+    layer, so the leaf modules (Conv2d / BatchNorm / Linear) line up in traversal
+    order. The final leaf is the dataset classifier and always keeps its random
+    init; any leaf whose shape differs from the reference (VGG's first dense layer
+    at a resolution other than 224) is left random too. Returns a log note, or
+    None for a custom architecture.
+    """
+    architecture = (spec or {}).get("architecture")
+    builder = PRETRAINED_ARCHITECTURES.get(architecture)
+    if builder is None:
+        return None
+    try:
+        import torchvision.models as tv_models
+    except ImportError:
+        return "pretrained weights skipped — torchvision is not installed"
+    try:
+        reference = getattr(tv_models, builder)(weights="IMAGENET1K_V1")
+    except Exception as exc:  # noqa: BLE001 - offline / corrupt download
+        log_note = f"{exc.__class__.__name__}: {exc}"
+        if len(log_note) > 120:
+            log_note = log_note[:117] + "..."
+        return f"pretrained weights unavailable ({log_note}) — starting from random init"
+
+    ours = _leaf_modules(model)
+    theirs = _leaf_modules(reference)
+    if len(ours) != len(theirs) or any(
+        type(left) is not type(right) for left, right in zip(ours, theirs)
+    ):
+        return (
+            f"pretrained weights skipped — this {architecture} graph no longer "
+            "matches its published layout"
+        )
+
+    loaded = 0
+    skipped = 0
+    with torch.no_grad():
+        for index, (left, right) in enumerate(zip(ours, theirs)):
+            if index == len(ours) - 1:
+                continue  # dataset classifier: fresh head, not ImageNet classes
+            target = left.state_dict()
+            source = right.state_dict()
+            if list(target) != list(source):
+                skipped += 1
+                continue
+            matched = {}
+            for key, value in target.items():
+                other = source[key]
+                if value.shape != other.shape:
+                    continue
+                matched[key] = other.to(device=value.device, dtype=value.dtype).clone()
+            if not matched:
+                skipped += 1
+                continue
+            if len(matched) != len(target):
+                matched = {**target, **matched}
+            left.load_state_dict(matched)
+            loaded += 1
+    if not loaded:
+        return f"pretrained weights skipped — no layers matched the {architecture} graph"
+    if skipped:
+        return (
+            f"pretrained ImageNet weights loaded · {loaded} blocks "
+            f"({skipped} left random for shape mismatch)"
+        )
+    return f"pretrained ImageNet weights loaded · {loaded} blocks · classifier head fresh"
+
+
 def build_network(spec, loss_name):
     """Compile the studio graph into torch modules.
 
@@ -675,6 +761,7 @@ def execute(run_id, spec, dataset, upload_path, meta_path, runs_dir, on_state):
         )
         try:
             model, folded, trailing_softmax = build_network(spec, loss_name)
+            pretrained_note = load_pretrained_weights(model, spec)
             model.to(device)
             params = int(sum(p.numel() for p in model.parameters()))
             state["params"] = params
@@ -735,6 +822,8 @@ def execute(run_id, spec, dataset, upload_path, meta_path, runs_dir, on_state):
             log.write(f"image     {width}×{height} · {channels} channel"
                       f"{'s' if channels != 1 else ''} · {norm_text} · aug {aug_text}")
             log.write(f"model     {len(spec['layers'])} layers · {params:,} parameters")
+            if pretrained_note:
+                log.write(pretrained_note, "note")
             log.write(
                 f"optim     {training['optimizer']} · lr {float(training['lr']):g} · "
                 f"batch {batch_size} · {epochs} epochs · early stop "
@@ -751,10 +840,14 @@ def execute(run_id, spec, dataset, upload_path, meta_path, runs_dir, on_state):
             emit(force=True)
 
             # ----------------------------------------------------------- epochs
+            # The checkpoint is chosen by validation accuracy, with validation
+            # loss breaking ties. Tracking loss alone can restore an early epoch
+            # whose accuracy is still climbing while its loss rises on overfit.
             best_loss = math.inf
             best_acc = -1.0
             best_epoch = 0
             best_epoch_acc = 0.0
+            best_epoch_loss = math.inf
             best_state = None
             stale = 0
             history = []
@@ -839,18 +932,22 @@ def execute(run_id, spec, dataset, upload_path, meta_path, runs_dir, on_state):
                 })
                 state["history"] = history
 
-                improved = epoch_val_loss < best_loss - 1e-4
+                improved = (
+                    epoch_val_acc > best_acc + 1e-4
+                    or (abs(epoch_val_acc - best_acc) <= 1e-4
+                        and epoch_val_loss < best_epoch_loss - 1e-4)
+                )
                 if improved:
+                    best_acc = epoch_val_acc
                     best_loss = epoch_val_loss
                     best_epoch = epoch
                     best_epoch_acc = epoch_val_acc
+                    best_epoch_loss = epoch_val_loss
                     stale = 0
                     best_state = {key: value.detach().clone()
                                   for key, value in model.state_dict().items()}
                 else:
                     stale += 1
-                if epoch_val_acc > best_acc:
-                    best_acc = epoch_val_acc
                 state["best_val_loss"] = round(best_loss, 4)
                 state["best_val_acc"] = round(best_acc, 4)
                 state["best_epoch"] = best_epoch
@@ -867,7 +964,7 @@ def execute(run_id, spec, dataset, upload_path, meta_path, runs_dir, on_state):
                 if patience and stale >= patience:
                     state["stopped_early"] = True
                     log.write(
-                        f"early stop at epoch {epoch} — val_loss has not improved in "
+                        f"early stop at epoch {epoch} — val accuracy has not improved in "
                         f"{patience} epoch{'s' if patience != 1 else ''}",
                         "note",
                     )
