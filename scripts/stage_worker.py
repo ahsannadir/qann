@@ -41,6 +41,7 @@ MODULES = [
     "qann_app/specs/gan_spec.py",
     "qann_app/specs/model_spec.py",
     "qann_app/specs/text_spec.py",
+    "qann_app/specs/detection_graphs.json",
 ]
 
 PACKAGES = [

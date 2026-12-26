@@ -220,7 +220,21 @@ def _graphs():
         try:
             _GRAPH_CACHE = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            _GRAPH_CACHE = {}
+            # Cloudflare Workers have no filesystem: read the copy embedded in
+            # the generated qann_source module used by the staged Worker.
+            data = {}
+            try:
+                import qann_source
+            except ImportError:
+                qann_source = None
+            if qann_source is not None:
+                raw = qann_source.FILES.get("qann_app/specs/detection_graphs.json")
+                if raw:
+                    try:
+                        data = json.loads(raw)
+                    except ValueError:
+                        data = {}
+            _GRAPH_CACHE = data
     return _GRAPH_CACHE
 
 
