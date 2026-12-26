@@ -37,8 +37,9 @@ change what an earlier run learned from.
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python app.py
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
 ```
 
 Open <http://127.0.0.1:5000>. The app keeps its SQLite database and files in
@@ -46,25 +47,45 @@ Open <http://127.0.0.1:5000>. The app keeps its SQLite database and files in
 
 ## Run online
 
-Use QANN directly at <https://qann.dev>. Train the models on Google Colab from
-the run page; the site gives you the job and the commands to use.
+1. Open <https://qann.dev>.
+2. Sign in with your Google account.
+3. Create a project and build a model.
+4. Train the model and run inference on Google Colab. The run page gives you
+the job and the commands to use.
 
 ## Project layout
 
 ```
-app.py                   Flask app: pages, routes, job API
+app.py                    Flask app: pages, routes, job API
 qann_app/
-  datasets.py            dataset profiling and upload limits
-  storage/               SQLite/D1 (db.py) and R2/files (cloud.py)
-  specs/                 model, text, GAN and detection specs + detection graphs
-  engines/               training and inference for CNN, GAN, text and YOLO
-qann_core/               remote trainer and inference runner
-qann/                    pip-installable client library and CLI
-templates/, static/      UI
-scripts/stage_worker.py  builds the Worker bundle in worker/
-worker/                  Cloudflare Worker entry and generated files
-schema.sql               database schema (SQLite and D1)
-cloudflare.config.ts     Worker, D1, R2 and secret bindings
-requirements.txt         local app and training packages
-requirements-colab.txt   training packages for Colab and notebooks
+  accounts.py             Google sign-in helpers
+  datasets.py             dataset profiling and upload limits
+  storage/
+    db.py                 SQLite/D1 database helpers
+    cloud.py              R2/file storage helpers
+  specs/                  model, text, GAN and detection specs + detection graphs
+  engines/                training and inference for CNN, GAN, text and YOLO
+qann_core/                remote trainer, inference runner and API client
+qann/                     pip-installable client library and CLI
+  client.py               API client
+  train.py                remote train command
+  serve.py                remote inference server
+  local.py                offline app download
+  __main__.py             CLI entry point
+templates/                Jinja HTML templates
+static/
+  css/                    page styles
+  js/                     page scripts
+  fonts/                  web fonts
+scripts/
+  stage_worker.py         builds the Worker bundle in worker/
+worker/                   Cloudflare Worker entry and generated files
+schema.sql                database schema (SQLite and D1)
+cloudflare.config.ts      Worker, D1, R2 and secret bindings
+pyproject.toml            Python package metadata
+requirements.txt          local app and training packages
+requirements-colab.txt    training packages for Colab and notebooks
+package.json              Node scripts for the Cloudflare Worker
+data/                     local database and uploaded files (created at run time)
+runs/                     saved model runs (created at run time)
 ```
