@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="QANN — Neural Networks, End to End" width="100%">
+</p>
+
 # QANN
 
 QANN is a web app for building image and text models. Upload a dataset, freeze a
