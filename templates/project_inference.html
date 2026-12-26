@@ -19,7 +19,11 @@
       </p>
       <h1>Inference</h1>
       <p class="ws-page-sub">
-        {% if text %}
+        {% if generation %}
+        Pick a trained checkpoint and sample new images from its generator. The
+        checkpoint carries its image size, channels and latent dimension, so output
+        matches the exact contract the run trained with.
+        {% elif text %}
         Pick a trained checkpoint and send it text. The checkpoint carries its own
         tokenizer, vocabulary and sequence length, so the text is tokenized exactly
         as the training set was, then scored by the best-validation weights.
@@ -52,7 +56,7 @@
          {% if r.id == run.id %}aria-current="true"{% endif %}>
         run {{ '%03d'|format(r.id) }} · {{ r.model_name }}
         <span class="ws-picker-state">
-          {% if r.accuracy is not none %}{{ '%.1f%%'|format(100 * r.accuracy) }}{% else %}checkpoint{% endif %}
+          {% if generation %}{{ r.primary_text or 'checkpoint' }}{% elif r.accuracy is not none %}{{ '%.1f%%'|format(100 * r.accuracy) }}{% else %}checkpoint{% endif %}
         </span>
       </a>
       {% endfor %}
@@ -62,14 +66,20 @@
   <div class="infer infer-embedded" id="infer"
        data-predict-url="{{ url_for('run_predict', run_id=run.id) }}"
        data-sample-url="{{ url_for('run_sample', run_id=run.id) }}"
-       data-mode="{{ 'text' if text else ('detect' if detection else 'image') }}">
+       data-mode="{{ 'generate' if generation else ('text' if text else ('detect' if detection else 'image')) }}">
 
     <ul class="infer-chips" aria-label="Selected checkpoint">
       <li>run {{ '%03d'|format(run.id) }}</li>
       <li>{{ config.model_name }}</li>
       <li>{{ config.dataset_name }}</li>
       {% if description %}
-      {% if text %}
+      {% if generation %}
+      <li>{{ description.width }}×{{ description.height }}×{{ description.channels }}</li>
+      <li>latent {{ description.latent_dim }}</li>
+      <li>GAN</li>
+      {% if description.epoch %}<li>epoch {{ description.epoch }}</li>{% endif %}
+      <li>{{ "{:,}".format(config.params) }} params</li>
+      {% elif text %}
       <li>{{ description.architecture_label }}</li>
       <li>max {{ description.max_length }} tokens</li>
       <li>{{ description.tokenizer_label }}</li>
@@ -85,7 +95,7 @@
       {% endif %}
     </ul>
 
-    {% include "_infer_text.html" if text else ("_infer_detect.html" if detection else "_infer_panels.html") %}
+    {% include "_infer_text.html" if text else ("_infer_detect.html" if detection else ("_infer_generate.html" if generation else "_infer_panels.html")) %}
   </div>
 
   {% else %}
@@ -100,5 +110,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/detect.js') if detection else url_for('static', filename='js/predict.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/detect.js') if detection else (url_for('static', filename='js/generate.js') if generation else url_for('static', filename='js/predict.js')) }}" defer></script>
 {% endblock %}

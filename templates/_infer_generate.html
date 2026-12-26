@@ -1,0 +1,55 @@
+{% if ready and description %}
+<div class="infer-shell">
+
+  <section class="infer-panel" aria-labelledby="infer-generate-title">
+    <header class="panel-head">
+      <h2 id="infer-generate-title">Generate</h2>
+      <p class="panel-note">latent {{ description.latent_dim }} · {{ description.width }}×{{ description.height }}×{{ description.channels }}</p>
+    </header>
+
+    <div class="infer-form">
+      <div class="form-row">
+        <label for="gen-count">Images</label>
+        <input id="gen-count" class="num-input" type="number" min="1" max="16" step="1" value="8">
+      </div>
+      <div class="form-row">
+        <label for="gen-seed">Seed (optional)</label>
+        <input id="gen-seed" type="number" step="1" placeholder="random">
+      </div>
+      <div class="infer-tools">
+        <button class="btn btn-primary btn-sm" id="generate-images" type="button">Generate images</button>
+      </div>
+    </div>
+
+    <p class="infer-empty">
+      The generator maps a random latent vector of {{ description.latent_dim }} numbers
+      to a {{ description.width }}×{{ description.height }} image, then scales the tanh
+      output from [−1, 1] back to pixels. Same seed → same images.
+    </p>
+  </section>
+
+  <section class="infer-panel" aria-labelledby="infer-output-title" aria-live="polite">
+    <header class="panel-head">
+      <h2 id="infer-output-title">Output</h2>
+      <p class="panel-note" id="infer-state">waiting for a generate request</p>
+    </header>
+
+    <div class="infer-result" id="infer-result" hidden>
+      <p class="infer-label">generated grid</p>
+      <img class="gen-grid" id="gen-grid" alt="Generated images">
+      <p class="infer-confidence" id="gen-meta"></p>
+    </div>
+
+    <p class="infer-error" id="infer-error" role="alert" hidden></p>
+  </section>
+
+</div>
+{% else %}
+<div class="infer-blocked">
+  <p>
+    <strong>No checkpoint yet.</strong> This run has not finished training, so the
+    generator cannot sample. Images appear once training saves its best checkpoint.
+  </p>
+  <a class="btn btn-ghost" href="{{ url_for('run_page', run_id=run.id) }}">Back to the run</a>
+</div>
+{% endif %}

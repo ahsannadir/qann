@@ -18,7 +18,9 @@
     </p>
   </div>
   <dl class="dash-stats">
-    {% if dataset.kind == 'image_train_test' %}
+    {% if dataset.kind == 'image_generation' %}
+    <div><dt>Images</dt><dd class="dash-stat-text">{{ '{:,}'.format(dataset.profile.total_images) }}</dd></div>
+    {% elif dataset.kind == 'image_train_test' %}
     <div><dt>Images</dt><dd>{{ '{:,}'.format(total_images) }}</dd></div>
     <div><dt>Classes</dt><dd>{{ dataset.profile.n_classes }}</dd></div>
     {% elif dataset.kind == 'detection_yolo' %}
@@ -135,6 +137,65 @@
       <p class="hint">
         No frozen version yet. Generating one in the project records resize, normalize,
         augmentation and split; models bind to that snapshot.
+      </p>
+      {% endif %}
+      {% if project %}
+      <a class="ds-link" href="{{ url_for('project_preprocess', project_id=project.id, dataset=dataset.id) }}">
+        {{ 'Freeze another version' if dataset.n_versions else 'Freeze version 1' }} in {{ project.name }} →
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+{% elif dataset.kind == 'image_generation' %}
+  {% set p = dataset.profile %}
+
+  <div class="ds-block">
+    <h2>Image pool</h2>
+    <p class="section-lead">
+      An unlabelled <span class="mono">.zip</span> of images for a GAN. Folder names
+      and labels are ignored, so any layout works. A version fixes the square image
+      size, channels and a deterministic train/validation/test split.
+    </p>
+    <div class="split-cards">
+      {% for s in split_rows %}
+      <div class="split-card {{ 'is-empty' if not s.images }}">
+        <span class="split-card-name">{{ s.label }}</span>
+        <span class="split-card-count">{{ '{:,}'.format(s.images) }}</span>
+        <span class="split-card-pct">{{ s.pct }}% of {{ '{:,}'.format(total_images) }} images</span>
+        <span class="bar" role="presentation"><span class="bar-fill" style="width: {{ s.pct }}%"></span></span>
+      </div>
+      {% endfor %}
+    </div>
+    {% for w in p.warnings %}<p class="hint warn">Note — {{ w }}.</p>{% endfor %}
+  </div>
+
+  <div class="ds-block ds-block-split">
+    <div>
+      <h2>Samples</h2>
+      <div class="ds-detail-single">
+        {% for path in p.sample_paths %}<p class="mono-line sample">{{ path }}</p>{% else %}<p class="mono-line">—</p>{% endfor %}
+      </div>
+      {% if p.first_dims %}<p class="hint">First image {{ p.first_dims }}.</p>{% endif %}
+      <dl class="kv">
+        <div><dt>Images</dt><dd>{{ '{:,}'.format(p.total_images) }}</dd></div>
+        {% for ext, n in (p.image_counts or {}).items() %}
+        <div><dt>{{ ext }}</dt><dd>{{ '{:,}'.format(n) }}</dd></div>
+        {% endfor %}
+      </dl>
+    </div>
+    <div>
+      <h2>Latest version</h2>
+      {% if dataset.pipeline %}
+      <dl class="kv">
+        <div><dt>Image size</dt><dd>{{ dataset.pipeline.resize }}</dd></div>
+        <div><dt>Channels</dt><dd>{{ dataset.pipeline.channels }}</dd></div>
+        <div><dt>Output range</dt><dd>{{ dataset.pipeline.normalize }}</dd></div>
+      </dl>
+      {% else %}
+      <p class="hint">
+        No frozen version yet. Freezing one records the square image size, channels
+        and split counts; models bind to that snapshot.
       </p>
       {% endif %}
       {% if project %}

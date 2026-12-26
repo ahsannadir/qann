@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS projects (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
-    task       TEXT NOT NULL CHECK (task IN ('image_classification', 'text_classification', 'object_detection')),
+    task       TEXT NOT NULL CHECK (task IN ('image_classification', 'text_classification', 'object_detection', 'image_generation')),
     model_arch TEXT,
     user_id    INTEGER,
     created_at TEXT NOT NULL

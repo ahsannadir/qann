@@ -499,3 +499,46 @@
   max-height: none;
   object-fit: fill;
 }
+
+/* ---------- image generation ---------- */
+
+.infer-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 18px;
+}
+
+.infer-form .form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 120px;
+}
+
+.infer-form label {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--ink-3);
+}
+
+.infer-form input {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.gen-grid {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--field);
+  image-rendering: pixelated;
+}

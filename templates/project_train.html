@@ -90,7 +90,7 @@
           {% if r.status in ('queued', 'running') %}
           {{ (100 * r.progress) | round(0) | int }}%
           {% elif r.primary_value is not none %}
-          {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}
+          {{ r.primary_text }}
           {% else %}
           —
           {% endif %}

@@ -12,6 +12,7 @@ the result back. The checkpoint never leaves this machine.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -23,7 +24,8 @@ if str(ROOT) not in sys.path:
 
 from qann_core.api_client import JobClient, JobClientError  # noqa: E402
 
-PREDICTOR_ERRORS = ("InferenceError", "TextInferenceError", "DetectionError")
+PREDICTOR_ERRORS = ("InferenceError", "TextInferenceError", "DetectionError",
+                    "GanInferenceError")
 
 
 def _predict(client, request, runs_dir):
@@ -36,6 +38,18 @@ def _predict(client, request, runs_dir):
             f"No checkpoint at {checkpoint}. Run qann.train in this same Colab "
             "session and workdir before qann.serve."
         )
+    if engine == "gan":
+        from qann_app.engines import gan_inference as qgi
+
+        params = {}
+        try:
+            params = json.loads(request.get("text") or "{}")
+        except ValueError:
+            params = {}
+        if not isinstance(params, dict):
+            params = {}
+        return qgi.generate(checkpoint, count=params.get("count", 8),
+                            seed=params.get("seed"))
     if kind == "text" or engine == "text":
         from qann_app.engines import text_inference as qti
 

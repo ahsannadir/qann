@@ -92,7 +92,41 @@
     {% endif %}
   </section>
 
-  {% if selected.kind == 'image_train_test' %}
+  {% if selected.kind == 'image_generation' %}
+  {% set gen_size = p.image_size if p and p.image_size else 64 %}
+  {% set gen_channels = p.channels if p and p.channels else 3 %}
+
+  <form class="prep-form image-form ws-form" action="{{ url_for('prepare_dataset', dataset_id=selected.id) }}" method="post">
+    <fieldset>
+      <legend>Freeze v{{ next_number }} · image-generation pipeline</legend>
+
+      <div class="image-step">
+        <span class="image-step-name">Square image size</span>
+        <label class="inline">size
+          <select class="num-input" name="image_size" required>
+            {% for size in [16, 32, 64, 128, 256] %}
+            <option value="{{ size }}" {{ 'selected' if gen_size == size }}>{{ size }}×{{ size }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+
+      <div class="image-step">
+        <span class="image-step-name">Channels</span>
+        <label class="inline"><input type="radio" name="channels" value="3" {{ 'checked' if gen_channels != 1 }}> RGB (3)</label>
+        <label class="inline"><input type="radio" name="channels" value="1" {{ 'checked' if gen_channels == 1 }}> Grayscale (1)</label>
+      </div>
+    </fieldset>
+
+    <div class="ws-form-actions">
+      <button class="btn btn-primary" type="submit">Freeze version {{ next_number }}</button>
+      <p class="image-note">This version fixes the square image size, channels and the deterministic
+      train/validation/test split over the unlabelled images. Every image is resized
+      and scaled to the tanh range [−1, 1] by the GAN trainer.</p>
+    </div>
+  </form>
+
+  {% elif selected.kind == 'image_train_test' %}
   {% set aug_on = p.augmentation if p and p.augmentation else ['horizontal flip'] %}
   {% set norm = p.normalize if p and p.normalize else 'min-max 0–1' %}
   {% set rw = p.resize.split('×')[0] if p and p.resize else 64 %}

@@ -240,6 +240,13 @@ def run_job(client: JobClient, workdir: Path, poll_interval: float = 2.0):
             upload_path = data_dir / "uploads" / dataset["filename"]
             qt.execute(run_id, job["spec"], dataset, upload_path, meta_path,
                        runs_dir, on_state)
+        elif engine == "gan":
+            from qann_app.engines import gan_training as qgt
+
+            dataset = job["dataset"]
+            upload_path = data_dir / "uploads" / dataset["filename"]
+            qgt.execute(run_id, job["spec"], dataset, upload_path, meta_path,
+                        runs_dir, on_state)
         elif engine == "text":
             from qann_app.engines import text_training as qtt
 

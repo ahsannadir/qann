@@ -13,8 +13,8 @@
 <script type="application/json" id="run-results">{{ (results or none) | tojson }}</script>
 
 <div class="train" id="train"
-     data-task="{{ 'detect' if config.engine == 'yolo' else 'classify' }}"
-     data-mode="{{ 'text' if config.engine == 'text' else ('detect' if config.engine == 'yolo' else 'image') }}"
+     data-task="{{ 'detect' if config.engine == 'yolo' else ('generate' if config.engine == 'gan' else 'classify') }}"
+     data-mode="{{ 'generate' if config.engine == 'gan' else ('text' if config.engine == 'text' else ('detect' if config.engine == 'yolo' else 'image')) }}"
      data-run-id="{{ run.id }}"
      data-state-url="{{ url_for('run_state', run_id=run.id) }}"
      data-status="{{ run.status }}">
@@ -34,10 +34,14 @@
         {% if config.engine == 'text' %}
         <li>{{ config.input.max_length }} tokens max</li>
         <li>{{ config.input.tokenizer_label or config.input.tokenizer or 'word-level' }}</li>
+        {% elif config.engine == 'gan' %}
+        <li>{{ config.input.width }}×{{ config.input.height }}×{{ config.input.channels }}</li>
+        <li>latent {{ config.latent_dim }}</li>
+        <li>G {{ "{:,}".format(config.generator_params) }} · D {{ "{:,}".format(config.discriminator_params) }} params</li>
         {% else %}
         <li>{{ config.input.width }}×{{ config.input.height }}×{{ config.input.channels }}</li>
-        {% endif %}
         <li>{{ config.classes }} classes</li>
+        {% endif %}
         <li>loss {{ config.training.loss|replace('_', ' ') }}</li>
       </ul>
     </div>
@@ -145,11 +149,11 @@
 
   <dl class="run-stats" id="run-stats">
     <div><dt>epoch</dt><dd id="stat-epoch">—</dd></div>
-    <div><dt>train loss</dt><dd id="stat-train-loss">—</dd></div>
-    <div><dt>{{ 'train mAP50' if config.engine == 'yolo' else 'train acc' }}</dt><dd id="stat-train-acc">—</dd></div>
-    <div><dt>val loss</dt><dd id="stat-val-loss">—</dd></div>
-    <div><dt>{{ 'val mAP50-95' if config.engine == 'yolo' else 'val acc' }}</dt><dd id="stat-val-acc">—</dd></div>
-    <div><dt>{{ 'best mAP50-95' if config.engine == 'yolo' else 'best val acc' }}</dt><dd id="stat-best">—</dd></div>
+    <div><dt>{{ 'generator loss' if config.engine == 'gan' else 'train loss' }}</dt><dd id="stat-train-loss">—</dd></div>
+    <div><dt>{{ 'train mAP50' if config.engine == 'yolo' else ('discriminator acc' if config.engine == 'gan' else 'train acc') }}</dt><dd id="stat-train-acc">—</dd></div>
+    <div><dt>{{ 'discriminator loss' if config.engine == 'gan' else 'val loss' }}</dt><dd id="stat-val-loss">—</dd></div>
+    <div><dt>{{ 'val mAP50-95' if config.engine == 'yolo' else ('fool rate' if config.engine == 'gan' else 'val acc') }}</dt><dd id="stat-val-acc">—</dd></div>
+    <div><dt>{{ 'best mAP50-95' if config.engine == 'yolo' else ('best G loss' if config.engine == 'gan' else 'best val acc') }}</dt><dd id="stat-best">—</dd></div>
     <div><dt>elapsed</dt><dd id="stat-elapsed">—</dd></div>
     <div><dt>eta</dt><dd id="stat-eta">—</dd></div>
   </dl>
@@ -164,7 +168,7 @@
     <section class="run-panel" data-series="loss" aria-labelledby="loss-chart-title">
       <header class="panel-head">
         <h2 id="loss-chart-title">Loss</h2>
-        <p class="chart-key"><span class="key key-train"></span>train<span class="key key-val"></span>val</p>
+        <p class="chart-key">{% if config.engine == 'gan' %}<span class="key key-train"></span>generator<span class="key key-val"></span>discriminator{% else %}<span class="key key-train"></span>train<span class="key key-val"></span>val{% endif %}</p>
       </header>
       <div class="chart" data-chart="loss">
         <svg class="chart-svg" data-svg="loss" role="img"
@@ -176,8 +180,8 @@
 
     <section class="run-panel" data-series="acc" aria-labelledby="acc-chart-title">
       <header class="panel-head">
-        <h2 id="acc-chart-title">{{ 'mAP' if config.engine == 'yolo' else 'Accuracy' }}</h2>
-        <p class="chart-key"><span class="key key-train"></span>train<span class="key key-val"></span>val</p>
+        <h2 id="acc-chart-title">{{ 'mAP' if config.engine == 'yolo' else ('Discriminator' if config.engine == 'gan' else 'Accuracy') }}</h2>
+        <p class="chart-key">{% if config.engine == 'gan' %}<span class="key key-train"></span>D acc<span class="key key-val"></span>fool rate{% else %}<span class="key key-train"></span>train<span class="key key-val"></span>val{% endif %}</p>
       </header>
       <div class="chart" data-chart="acc">
         <svg class="chart-svg" data-svg="acc" role="img"
@@ -204,7 +208,7 @@
     </p>
     <div class="run-gate-actions">
       <a class="btn btn-ghost" id="infer-link" href="{{ url_for('run_predict', run_id=run.id) }}"
-         {{ 'hidden' if not results }}>{{ 'Detect objects' if config.engine == 'yolo' else ('Classify text' if config.engine == 'text' else 'Classify an image') }}</a>
+         {{ 'hidden' if not results }}>{{ 'Detect objects' if config.engine == 'yolo' else ('Generate images' if config.engine == 'gan' else ('Classify text' if config.engine == 'text' else 'Classify an image')) }}</a>
       <button class="btn btn-primary" id="show-results" type="button"
               {{ 'hidden' if not results }}>Show results</button>
     </div>
@@ -218,6 +222,7 @@
 
     <dl class="result-stats" id="result-stats"></dl>
 
+    {% if config.engine != 'gan' %}
     <div class="result-grid{% if config.engine == 'yolo' %} is-single{% endif %}">
       {% if config.engine != 'yolo' %}
       <section class="result-block" aria-labelledby="cm-title">
@@ -236,6 +241,7 @@
         <div class="table-wrap" id="per-class"></div>
       </section>
     </div>
+    {% endif %}
 
     <section class="result-block result-facts-block" aria-labelledby="facts-title">
       <h3 id="facts-title">Run facts</h3>

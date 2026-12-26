@@ -12,6 +12,7 @@
 
   var detect = root.dataset.task === "detect";
   var isText = root.dataset.mode === "text";
+  var isGan = root.dataset.mode === "generate";
   var stateUrl = root.dataset.stateUrl;
   var state = parseJson(document.getElementById("run-state"), {});
   var results = parseJson(document.getElementById("run-results"), null);
@@ -97,11 +98,19 @@
     var epoch = isNum(state.epoch) ? state.epoch : 0;
     setText("stat-epoch",
       epochs && epoch ? String(epoch).padStart(2, "0") + " / " + epochs : "—");
-    setText("stat-train-loss", fmtLoss(state.train_loss));
-    setText("stat-train-acc", fmtPct(state.train_acc));
-    setText("stat-val-loss", fmtLoss(state.val_loss));
-    setText("stat-val-acc", fmtPct(state.val_acc));
-    setText("stat-best", fmtPct(state.best_val_acc));
+    if (isGan) {
+      setText("stat-train-loss", fmtLoss(state.g_loss));
+      setText("stat-train-acc", fmtPct(state.d_acc));
+      setText("stat-val-loss", fmtLoss(state.val_d_loss != null ? state.val_d_loss : state.d_loss));
+      setText("stat-val-acc", fmtPct(state.fool_rate));
+      setText("stat-best", fmtLoss(state.best_g_loss));
+    } else {
+      setText("stat-train-loss", fmtLoss(state.train_loss));
+      setText("stat-train-acc", fmtPct(state.train_acc));
+      setText("stat-val-loss", fmtLoss(state.val_loss));
+      setText("stat-val-acc", fmtPct(state.val_acc));
+      setText("stat-best", fmtPct(state.best_val_acc));
+    }
     setText("stat-elapsed", fmtClock(state.elapsed));
     setText("stat-eta", status === "running" || status === "queued"
       ? fmtClock(state.eta) : "—");
@@ -205,8 +214,12 @@
     var plotW = Math.max(10, width - pad.left - pad.right);
     var plotH = Math.max(10, height - pad.top - pad.bottom);
 
-    var trainKey = kind === "loss" ? "train_loss" : "train_acc";
-    var valKey = kind === "loss" ? "val_loss" : "val_acc";
+    var trainKey = isGan
+      ? (kind === "loss" ? "g_loss" : "d_acc")
+      : (kind === "loss" ? "train_loss" : "train_acc");
+    var valKey = isGan
+      ? (kind === "loss" ? "d_loss" : "fool_rate")
+      : (kind === "loss" ? "val_loss" : "val_acc");
     var values = [];
     points.forEach(function (entry) {
       if (isNum(entry[trainKey])) values.push(entry[trainKey]);
@@ -378,8 +391,10 @@
     place('[data-cursor="val"]', geo.valKey);
 
     var bits = ["epoch " + point.epoch];
-    if (isNum(point[geo.trainKey])) bits.push("train " + chartValue(kind, point[geo.trainKey]));
-    if (isNum(point[geo.valKey])) bits.push("val " + chartValue(kind, point[geo.valKey]));
+    var trainLabel = isGan ? (kind === "loss" ? "G" : "D acc") : "train";
+    var valLabel = isGan ? (kind === "loss" ? "D" : "fool") : "val";
+    if (isNum(point[geo.trainKey])) bits.push(trainLabel + " " + chartValue(kind, point[geo.trainKey]));
+    if (isNum(point[geo.valKey])) bits.push(valLabel + " " + chartValue(kind, point[geo.valKey]));
     tip.textContent = bits.join(" · ");
     tip.hidden = false;
 
@@ -459,9 +474,11 @@
     if (status === "completed" && results) {
       var metric = detect
         ? (results.test && results.test.mAP50_95)
-        : (results.test && results.test.accuracy);
+        : (isGan ? (results.test && results.test.g_loss)
+          : (results.test && results.test.accuracy));
       gateNote.textContent = "Training finished · " +
-        (detect ? "mAP50-95 " : "test accuracy ") + fmtPct(metric) + " on " +
+        (detect ? "mAP50-95 " : (isGan ? "test G loss " : "test accuracy ")) +
+        (isGan ? fmtLoss(metric) : fmtPct(metric)) + " on " +
         fmtInt(results.test && results.test.samples) +
         (isText ? " held-out examples" : " held-out images");
       if (showBtn) showBtn.hidden = false;
@@ -513,7 +530,7 @@
   }
 
   function renderConfusion(data) {
-    if (detect) return;
+    if (detect || isGan) return;
     var host = document.getElementById("confusion");
     if (!host) return;
     host.innerHTML = "";
@@ -575,6 +592,7 @@
   }
 
   function renderPerClass(data) {
+    if (isGan) return;
     var host = document.getElementById("per-class");
     if (!host) return;
     host.innerHTML = "";
@@ -671,6 +689,27 @@
       return;
     }
 
+    if (isGan) {
+      addFact(host, "epochs run", fmtInt(run.epochs) + " / " + fmtInt(run.planned_epochs));
+      addFact(host, "best epoch",
+        (best.epoch ? "#" + best.epoch : "—") + " · G loss " + fmtLoss(best.g_loss));
+      addFact(host, "early stop", run.stopped_early ? "yes" : "no");
+      addFact(host, "duration", fmtClock(run.duration));
+      addFact(host, "parameters", fmtInt(run.params));
+      addFact(host, "generator / discriminator",
+        fmtInt(run.generator_params) + " / " + fmtInt(run.discriminator_params));
+      addFact(host, "device", run.device || "—");
+      addFact(host, "train / val / test",
+        fmtInt(run.train) + " / " + fmtInt(run.val) + " / " + fmtInt(run.test));
+      addFact(host, "architecture", "GAN (DCGAN)");
+      addFact(host, "latent dimension", fmtInt(run.latent_dim));
+      addFact(host, "image size", fmtInt(run.image_size) + "×" + fmtInt(run.image_size) +
+        "×" + fmtInt(run.channels));
+      addFact(host, "evaluated on", run.evaluated_on || "test");
+      addFact(host, "checkpoint", run.checkpoint || "—");
+      return;
+    }
+
     addFact(host, "epochs run", fmtInt(run.epochs) + " / " + fmtInt(run.planned_epochs));
     addFact(host, "best epoch",
       (best.epoch ? "#" + best.epoch : "—") + " · val acc " + fmtPct(best.val_acc));
@@ -699,15 +738,27 @@
     var test = data.test || {};
     var sub = document.getElementById("results-sub");
     if (sub) {
-      sub.textContent = fmtInt(test.samples) + (isText ? " test examples · " : " test images · ") +
-        (data.classes || []).length + " classes · " +
-        fmtInt((data.run || {}).params) + " parameters";
+      sub.textContent = isGan
+        ? fmtInt(test.samples) + " held-out images · GAN · " +
+          fmtInt((data.run || {}).params) + " parameters"
+        : fmtInt(test.samples) + (isText ? " test examples · " : " test images · ") +
+          (data.classes || []).length + " classes · " +
+          fmtInt((data.run || {}).params) + " parameters";
     }
 
     var stats = document.getElementById("result-stats");
     if (stats) {
       stats.innerHTML = "";
-      if (detect) {
+      if (isGan) {
+        addStat(stats, "test G loss", fmtLoss(test.g_loss), true);
+        addStat(stats, "test D loss", fmtLoss(test.d_loss));
+        addStat(stats, "real score", isNum(test.real_score) ? test.real_score.toFixed(3) : "—");
+        addStat(stats, "fake score", isNum(test.fake_score) ? test.fake_score.toFixed(3) : "—");
+        addStat(stats, "fool rate", fmtPct(test.fool_rate));
+        addStat(stats, "D accuracy", fmtPct(test.d_acc));
+        addStat(stats, "best G loss", fmtLoss((data.best || {}).g_loss));
+        addStat(stats, "evaluated on", test.evaluated_on || "test");
+      } else if (detect) {
         addStat(stats, "test mAP50-95", fmtPct(test.mAP50_95), true);
         addStat(stats, "test mAP50", fmtPct(test.mAP50));
         addStat(stats, "precision", fmtPct(test.precision));

@@ -29,6 +29,7 @@ from flask import (Flask, Response, flash, g, jsonify, redirect, render_template
 from qann_app import accounts as qa
 from qann_app import datasets as qd
 from qann_app.specs import detection_spec as qy
+from qann_app.specs import gan_spec as qg
 from qann_app.specs import model_spec as qm
 from qann_app.specs import text_spec as qx
 from qann_app.storage import cloud
@@ -153,6 +154,17 @@ TASKS = {
         "contract": "ZIP · train/<class>/image.png · test/ and val/ optional",
         "available": True,
     },
+    "image_generation": {
+        "id": "image_generation",
+        "label": "Image generation",
+        "modality": "image",
+        "engine": "gan",
+        "tag": "Generate",
+        "exts": {".zip"},
+        "blurb": "Generate new images from a collection of examples. Upload a ZIP of images.",
+        "contract": "ZIP · images anywhere in the archive · PNG, JPG, BMP or WebP",
+        "available": True,
+    },
     "object_detection": {
         "id": "object_detection",
         "label": "Object detection",
@@ -219,8 +231,15 @@ TEXT_MODEL_CHOICES = tuple(
     for entry in qx.ARCHITECTURES
 )
 
+GENERATION_MODEL_CHOICES = tuple(
+    {"id": entry["id"], "name": entry["name"], "tag": entry["family"],
+     "note": entry["summary"], "input": entry["note"]}
+    for entry in qg.ARCHITECTURES
+)
+
 MODEL_CHOICES = {
     "image_classification": IMAGE_MODEL_CHOICES,
+    "image_generation": GENERATION_MODEL_CHOICES,
     "object_detection": DETECTION_MODEL_CHOICES,
     "text_classification": TEXT_MODEL_CHOICES,
 }
@@ -257,6 +276,19 @@ def _project_model_choice(project):
 
 def _upload_contract(task, model):
     """What the upload page promises and enforces for this model."""
+    if task["engine"] == "gan":
+        return {
+            "model": model["name"] if model else "GAN",
+            "accept": ".zip",
+            "format": "ZIP · images anywhere in the archive · PNG, JPG, JPEG, BMP or WebP",
+            "requirements": [
+                "Every image in the ZIP feeds the GAN — folder names and labels are ignored.",
+                "Supported formats: .png, .jpg, .jpeg, .bmp and .webp.",
+                "At least 10 images are needed to freeze a version with splits.",
+                "The frozen version fixes the square image size and channels used by "
+                f"{model['name'] if model else 'GAN'}.",
+            ],
+        }
     if task["engine"] == "yolo":
         return {
             "model": model["name"] if model else "YOLO26",
@@ -313,6 +345,18 @@ def _upload_contract(task, model):
 def _dataset_layout_error(task, model, raw_kind, kind, profile):
     """Why an uploaded file cannot feed the project's model, or None."""
     name = (model or {}).get("name") or task["label"]
+    if task["engine"] == "gan":
+        if kind == "image_generation" and profile:
+            total = int(profile.get("total_images") or 0)
+            if total < 10:
+                return (f"{name} needs at least 10 images to build train, validation "
+                        f"and test splits — this archive has {total}.")
+            return None
+        if raw_kind in ("image_archive", "image_train_test", "detection_yolo"):
+            return (f"{name} needs image files inside the ZIP — no usable PNG, JPG, "
+                    "BMP or WebP images were found in this archive.")
+        return (f"{name} needs an image ZIP — pack your images into a .zip "
+                "(any folder layout) and upload it again.")
     if task["engine"] == "text":
         if kind != "text" or not profile:
             if raw_kind in ("image_train_test", "image_archive", "detection_yolo"):
@@ -410,6 +454,8 @@ def _version_ready(version):
         stats = json.loads(version["stats_json"] or "{}")
     except ValueError:
         stats = {}
+    if stats.get("kind") == "gan":
+        return (VERSIONS_DIR / f"{version['id']}.json").exists()
     if stats.get("kind") == "detection":
         if cloud.ACTIVE:
             return (VERSIONS_DIR / f"{version['id']}.json").exists()
@@ -442,6 +488,8 @@ def _arch_label(spec):
     engine = spec.get("engine")
     if engine == qy.ENGINE:
         return qy.architecture_label(spec)
+    if engine == qg.ENGINE:
+        return qg.architecture_label(spec)
     if engine == "text":
         return qx.architecture_label(spec)
     return qm.architecture_label(spec)
@@ -452,6 +500,26 @@ def _version_contract(version, dataset):
     stats = json.loads(version["stats_json"] or "{}")
     labels = json.loads(version["classes_json"] or "[]")
     profile = json.loads(dataset["profile_json"]) if dataset else {}
+
+    if stats.get("kind") == "gan":
+        meta = {}
+        try:
+            meta = json.loads((VERSIONS_DIR / f"{version['id']}.json").read_text())
+        except (OSError, ValueError):
+            meta = {}
+        gan = (meta.get("meta") or {}).get("gan") or {}
+        counts = gan.get("counts") or stats.get("counts") or profile.get("counts") or {}
+        size = int(gan.get("image_size") or stats.get("image_size")
+                   or str(stats.get("resize") or "64").split("\u00d7")[0] or 64)
+        return {
+            "id": version["id"],
+            "width": size,
+            "height": size,
+            "channels": int(gan.get("channels") or stats.get("channels") or 3),
+            "classes": None,
+            "class_labels": [],
+            "counts": {k: int(counts.get(k) or 0) for k in ("train", "val", "test")},
+        }
 
     if stats.get("kind") == "detection":
         meta = {}
@@ -644,6 +712,11 @@ def _model_views(rows=None):
         if engine == qy.ENGINE:
             arch_label = qy.architecture_label(spec)
             meta_label = qy.meta_label(spec)
+        elif engine == qg.ENGINE:
+            arch_label = qg.architecture_label(spec)
+            meta_label = (f"{stats.get('layers', 0)} layers · "
+                          f"{stats.get('params', 0):,} params · "
+                          f"output {stats.get('output') or '—'}")
         elif engine == "text":
             arch_label = qx.architecture_label(spec)
             meta_label = (f"{stats.get('layers', 0)} layers · "
@@ -712,10 +785,18 @@ def _run_view(row):
     test = (results or {}).get("test") or {}
     if test.get("mAP50_95") is not None:
         primary_value, primary_label = test.get("mAP50_95"), "mAP50-95"
+        primary_text = f"{100 * primary_value:.1f}% {primary_label}"
+    elif test.get("g_loss") is not None:
+        primary_value, primary_label = test.get("g_loss"), "G loss"
+        primary_text = f"{primary_value:.3f} G loss"
     elif test.get("accuracy") is not None:
         primary_value, primary_label = test.get("accuracy"), "accuracy"
+        primary_text = f"{100 * primary_value:.1f}% {primary_label}"
     else:
         primary_value, primary_label = None, "metric"
+        primary_text = ""
+    if primary_value is None:
+        primary_text = "—"
     return {
         **row,
         "config": config,
@@ -730,6 +811,7 @@ def _run_view(row):
         "mAP50_95": test.get("mAP50_95"),
         "primary_value": primary_value,
         "primary_label": primary_label,
+        "primary_text": primary_text,
         "samples": test.get("samples"),
         "progress": state.get("progress") or 0,
         "epoch": state.get("epoch") or 0,
@@ -792,10 +874,14 @@ def _project_steps(project, pipeline):
     active = len(pipeline["active_runs"])
     detection = (project.get("engine") == "yolo")
     text = (project.get("engine") == "text")
+    generation = (project.get("engine") == "gan")
     chosen = project.get("model_name")
     if detection:
         model_hint = "Build a YOLO26 model on a frozen version"
         infer_hint = "Detect objects with"
+    elif generation:
+        model_hint = "Build a GAN on a frozen version"
+        infer_hint = "Generate images with"
     elif text:
         model_hint = (f"Build a {chosen} model on a frozen version" if chosen
                       else "Build an RNN or BERT model on a frozen version")
@@ -1216,6 +1302,28 @@ def project_model_new(project_id):
             **_workspace(project, "models"),
         )
 
+    if task["engine"] == "gan":
+        contract = {
+            "width": selected.get("width") or 64,
+            "height": selected.get("height") or selected.get("width") or 64,
+            "channels": selected.get("channels") or 3,
+            "counts": selected.get("counts") or {},
+            "images": selected.get("images") or 0,
+        }
+        spec = qg.default_spec(contract)
+        spec["version_id"] = selected["id"]
+        spec["name"] = f"{project['name']} {qg.architecture_label(spec)}"[:80]
+        return render_template(
+            "gan_model.html", spec=spec, model=None,
+            versions=versions, version_groups=groups,
+            selected_version_id=selected["id"],
+            selected_contract=contract,
+            analysis=qg.analyze(spec, contract),
+            entry=qg.architecture_entry(spec["architecture"]),
+            optimizers=list(qg.OPTIMIZERS),
+            **_workspace(project, "models"),
+        )
+
     if task["engine"] == "yolo":
         spec = qy.default_spec(selected.get("class_count") or 1,
                                selected.get("class_labels") or [], selected["id"])
@@ -1267,6 +1375,32 @@ def project_model(project_id, model_id):
                                models=qy.catalog(spec["classes"]),
                                graph=qy.graph_view(spec),
                                **_workspace(project, "models"))
+
+    if (raw_spec or {}).get("engine") == qg.ENGINE \
+            or _task_meta(project)["engine"] == "gan":
+        spec = qg.normalize_spec(raw_spec)
+        spec["version_id"] = row["version_id"]
+        row["updated_str"] = _stamp(row["updated_at"])
+        versions, groups = _studio_versions(project_id)
+        version_row = qdb.get_version(DB_PATH, row["version_id"])
+        dataset = (qdb.get_dataset(DB_PATH, version_row["dataset_id"])
+                   if version_row else None)
+        contract = (_version_contract(version_row, dataset)
+                    if version_row else {})
+        contract = contract or {}
+        spec["input"]["width"] = int(contract.get("width") or spec["input"]["width"])
+        spec["input"]["height"] = int(contract.get("height") or spec["input"]["height"])
+        spec["input"]["channels"] = int(contract.get("channels") or spec["input"]["channels"])
+        return render_template(
+            "gan_model.html", spec=spec, model=row,
+            versions=versions, version_groups=groups,
+            selected_version_id=row["version_id"],
+            selected_contract=contract,
+            analysis=qg.analyze(spec, contract),
+            entry=qg.architecture_entry(spec["architecture"]),
+            optimizers=list(qg.OPTIMIZERS),
+            **_workspace(project, "models"),
+        )
 
     if (raw_spec or {}).get("engine") == "text" \
             or _task_meta(project)["engine"] == "text":
@@ -1592,6 +1726,99 @@ def save_text_model(project_id):
     return redirect(url_for("project_model", project_id=project_id, model_id=model_id))
 
 
+@app.route("/projects/<int:project_id>/gan-models/save", methods=["POST"])
+def save_gan_model(project_id):
+    """Server-rendered save for the image-generation page (GAN)."""
+    project = qdb.get_project(DB_PATH, project_id)
+    if project is None:
+        flash("That project no longer exists — it may have been deleted.", "error")
+        return redirect(url_for("dashboard"))
+    if _task_meta(project)["engine"] != "gan":
+        flash("That project does not train image generators.", "error")
+        return redirect(url_for("project_models", project_id=project_id))
+
+    model_row = None
+    existing = request.form.get("model_id", type=int)
+    if existing:
+        model_row = qdb.get_model(DB_PATH, existing)
+        if model_row is None or model_row["project_id"] != project_id:
+            flash("That model does not belong to this project.", "error")
+            return redirect(url_for("project_models", project_id=project_id))
+    version_id = model_row["version_id"] if model_row else request.form.get("version_id", type=int)
+    version = qdb.get_version(DB_PATH, version_id) if version_id else None
+    if version is None or version["project_id"] != project_id:
+        flash("Choose a frozen version from this project.", "error")
+        return redirect(url_for("project_models", project_id=project_id))
+    if not _version_ready(version):
+        flash("That version has no frozen GAN metadata — regenerate it.", "error")
+        return redirect(url_for("project_preprocess", project_id=project_id,
+                                dataset=version["dataset_id"]))
+    dataset = qdb.get_dataset(DB_PATH, version["dataset_id"])
+    if dataset is None or dataset["kind"] != "image_generation":
+        flash("GAN models need a frozen image-generation version.", "error")
+        return redirect(url_for("project_models", project_id=project_id))
+
+    contract = _version_contract(version, dataset)
+    choice = _project_model_choice(project)
+    fixed_arch = "gan"
+    if choice is not None and choice["id"] in qg.ARCHITECTURE_IDS:
+        fixed_arch = choice["id"]
+
+    form = request.form
+    spec = qg.normalize_spec({
+        "name": form.get("name"),
+        "architecture": fixed_arch,
+        "version_id": version["id"],
+        "input": {
+            "width": contract.get("width"),
+            "height": contract.get("height"),
+            "channels": contract.get("channels"),
+        },
+        "gan": {
+            "latent_dim": form.get("gan_latent_dim"),
+            "generator_channels": form.get("gan_generator_channels"),
+            "discriminator_channels": form.get("gan_discriminator_channels"),
+            "leaky_slope": form.get("gan_leaky_slope"),
+        },
+        "training": {
+            key: form.get(f"train_{key}")
+            for key in ("optimizer", "lr", "batch_size", "epochs", "patience",
+                        "weight_decay")
+        },
+    })
+    spec["version_id"] = version["id"]
+    spec["input"]["width"] = int(contract.get("width") or spec["input"]["width"])
+    spec["input"]["height"] = int(contract.get("height") or spec["input"]["height"])
+    spec["input"]["channels"] = int(contract.get("channels") or spec["input"]["channels"])
+    fallback_name = f"{project['name']} {qg.architecture_label(spec)}"[:80]
+    if len(spec["name"]) < 2:
+        spec["name"] = fallback_name
+
+    analysis = qg.analyze(spec, contract)
+    if analysis["errors"]:
+        flash(analysis["errors"][0]["message"], "error")
+        target = (url_for("project_model", project_id=project_id, model_id=model_row["id"])
+                  if model_row else
+                  url_for("project_model_new", project_id=project_id, version=version["id"]))
+        return redirect(target)
+    summary = qg.summary(analysis)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    if model_row is not None:
+        qdb.update_model(DB_PATH, model_row["id"], spec["name"], spec["architecture"],
+                         json.dumps(spec), json.dumps(summary), now)
+        model_id = model_row["id"]
+    else:
+        model_id = qdb.insert_model(DB_PATH, project["id"], version["id"], spec["name"],
+                                    spec["architecture"], json.dumps(spec),
+                                    json.dumps(summary), now)
+    if analysis["warnings"]:
+        flash(f"Saved “{spec['name']}” — note: {analysis['warnings'][0]}", "success")
+    else:
+        flash(f"Saved “{spec['name']}” on v{version['number']} — start a run when it looks right.",
+              "success")
+    return redirect(url_for("project_model", project_id=project_id, model_id=model_id))
+
+
 @app.route("/models/<int:model_id>/delete", methods=["POST"])
 def delete_model(model_id):
     row = qdb.get_model(DB_PATH, model_id)
@@ -1749,6 +1976,11 @@ def _job_spec(run, job, model, version, dataset, contract):
         spec = qy.normalize_spec(json.loads(model["spec_json"]))
         spec["classes"] = contract["classes"] or spec["classes"]
         spec["class_labels"] = contract["class_labels"]
+    elif engine == "gan":
+        spec = qg.normalize_spec(json.loads(model["spec_json"]))
+        spec["input"]["width"] = int(contract.get("width") or spec["input"]["width"])
+        spec["input"]["height"] = int(contract.get("height") or spec["input"]["height"])
+        spec["input"]["channels"] = int(contract.get("channels") or spec["input"]["channels"])
     elif engine == "text":
         spec = qx.normalize_spec(json.loads(model["spec_json"]))
         spec["classes"] = contract["classes"] or spec["classes"]
@@ -1804,7 +2036,7 @@ def _job_bundle(job, run):
         base = "data"
         add_file(VERSIONS_DIR / f"{version['id']}.json",
                  f"{base}/processed/versions/{version['id']}.json")
-        if engine in ("cnn", "yolo"):
+        if engine in ("cnn", "yolo", "gan"):
             add_file(UPLOAD_DIR / dataset["filename"],
                      f"{base}/uploads/{dataset['filename']}")
         if engine == "text":
@@ -2050,10 +2282,12 @@ APP_SOURCE_FILES = (
     "qann_app/storage/__init__.py", "qann_app/storage/cloud.py",
     "qann_app/storage/db.py",
     "qann_app/specs/__init__.py", "qann_app/specs/detection_spec.py",
+    "qann_app/specs/gan_spec.py",
     "qann_app/specs/model_spec.py", "qann_app/specs/text_spec.py",
     "qann_app/specs/detection_graphs.json",
     "qann_app/engines/__init__.py", "qann_app/engines/training.py",
     "qann_app/engines/inference.py",
+    "qann_app/engines/gan_training.py", "qann_app/engines/gan_inference.py",
     "qann_app/engines/text_training.py", "qann_app/engines/text_inference.py",
     "qann_app/engines/detection_training.py",
     "qann_app/engines/detection_inference.py",
@@ -2072,10 +2306,12 @@ TRAINER_SOURCE_FILES = (
     "qann_app/storage/__init__.py", "qann_app/storage/cloud.py",
     "qann_app/storage/db.py",
     "qann_app/specs/__init__.py", "qann_app/specs/detection_spec.py",
+    "qann_app/specs/gan_spec.py",
     "qann_app/specs/model_spec.py", "qann_app/specs/text_spec.py",
     "qann_app/specs/detection_graphs.json",
     "qann_app/engines/__init__.py", "qann_app/engines/training.py",
     "qann_app/engines/inference.py",
+    "qann_app/engines/gan_training.py", "qann_app/engines/gan_inference.py",
     "qann_app/engines/text_training.py", "qann_app/engines/text_inference.py",
     "qann_app/engines/detection_training.py",
     "qann_app/engines/detection_inference.py",
@@ -2319,6 +2555,130 @@ def _start_detection_run(project, row, version, dataset):
     return redirect(url_for("run_page", run_id=run_id))
 
 
+def _start_generation_run(project, row, version, dataset):
+    """Create a queued run and hand it to the GAN trainer thread."""
+    spec = qg.normalize_spec(json.loads(row["spec_json"]))
+    spec["version_id"] = version["id"]
+    studio_href = _model_studio_href(row)
+    contract = _version_contract(version, dataset)
+    spec["input"]["width"] = int(contract.get("width") or spec["input"]["width"])
+    spec["input"]["height"] = int(contract.get("height") or spec["input"]["height"])
+    spec["input"]["channels"] = int(contract.get("channels") or spec["input"]["channels"])
+
+    analysis = qg.analyze(spec, contract)
+    if analysis["errors"]:
+        flash(f"“{row['name']}” is not trainable yet — {analysis['errors'][0]['message']}",
+              "error")
+        return redirect(studio_href)
+    counts = contract["counts"]
+    if int(counts.get("train") or 0) < 2:
+        flash(f"Version v{version['number']} has too few training images.", "error")
+        return redirect(studio_href)
+    if dataset["kind"] != "image_generation":
+        flash("GAN models need a frozen image-generation version.", "error")
+        return redirect(studio_href)
+
+    active = qdb.active_run_for_model(DB_PATH, row["id"])
+    if active:
+        flash("A run for this model is already in progress — this is its page.", "success")
+        return redirect(url_for("run_page", run_id=active["id"]))
+
+    display_name = f"{dataset['name']} · v{version['number']}"
+    latent = int(spec["gan"]["latent_dim"])
+    config = {
+        "engine": "gan",
+        "modality": "image",
+        "model_id": row["id"],
+        "model_name": spec["name"],
+        "project_id": project["id"],
+        "dataset_id": dataset["id"],
+        "dataset_name": display_name,
+        "version_id": version["id"],
+        "version_name": f"v{version['number']}",
+        "architecture": spec["architecture"],
+        "architecture_label": qg.architecture_label(spec),
+        "gan": spec,
+        "layers": analysis["layers"],
+        "params": analysis["params"],
+        "generator_params": analysis["generator_params"],
+        "discriminator_params": analysis["discriminator_params"],
+        "latent_dim": latent,
+        "input": {
+            "width": int(spec["input"]["width"]),
+            "height": int(spec["input"]["height"]),
+            "channels": int(spec["input"]["channels"]),
+        },
+        "training": spec["training"],
+        "runs_dir": str(RUNS_DIR),
+    }
+    initial = {
+        "status": "queued",
+        "phase": "queued",
+        "message": "",
+        "modality": "image",
+        "epoch": 0,
+        "epochs": spec["training"]["epochs"],
+        "batch": 0,
+        "batches": 0,
+        "progress": 0.0,
+        "g_loss": None,
+        "d_loss": None,
+        "d_acc": None,
+        "val_g_loss": None,
+        "val_d_loss": None,
+        "fool_rate": None,
+        "real_score": None,
+        "fake_score": None,
+        "best_g_loss": None,
+        "best_fool_rate": None,
+        "best_epoch": None,
+        "elapsed": 0.0,
+        "eta": None,
+        "device": "cpu",
+        "params": analysis["params"],
+        "generator_params": analysis["generator_params"],
+        "discriminator_params": analysis["discriminator_params"],
+        "history": [],
+        "stopped_early": False,
+        "model": {"name": spec["name"], "layers": analysis["layers"]},
+        "dataset": {"name": display_name, "images": int(contract["counts"].get("train") or 0)
+                    + int(contract["counts"].get("val") or 0)
+                    + int(contract["counts"].get("test") or 0)},
+    }
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    run_id = qdb.insert_run(DB_PATH, project["id"], row["id"], dataset["id"],
+                            version["id"], "queued", json.dumps(config),
+                            json.dumps(initial), now)
+    (RUNS_DIR / str(run_id)).mkdir(parents=True, exist_ok=True)
+    if TRAIN_BACKEND == "colab":
+        job_id, key = _create_job(run_id, row["id"], "gan")
+        return redirect(url_for("run_page", run_id=run_id, job=job_id, key=key))
+
+    def persist(state, results):
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        qdb.save_run(DB_PATH, run_id, state.get("status") or "running",
+                     json.dumps(state), results, stamp)
+
+    try:
+        from qann_app.engines import gan_training as qgt
+        qgt.launch(
+            run_id,
+            spec,
+            {**dataset, "class_labels": []},
+            UPLOAD_DIR / dataset["filename"],
+            VERSIONS_DIR / f"{version['id']}.json",
+            RUNS_DIR,
+            persist,
+        )
+    except Exception as exc:  # noqa: BLE001 - show the failure on the run page
+        initial["status"] = "failed"
+        initial["phase"] = "failed"
+        initial["message"] = f"The GAN trainer could not start: {exc}"
+        qdb.save_run(DB_PATH, run_id, "failed", json.dumps(initial), None, now)
+    return redirect(url_for("run_page", run_id=run_id))
+
+
 def _start_text_run(project, row, version, dataset):
     """Create a queued run and hand it to the text trainer thread."""
     spec = qx.normalize_spec(json.loads(row["spec_json"]))
@@ -2476,6 +2836,8 @@ def start_training(model_id):
                                 dataset=dataset["id"]))
     if _task_meta(project)["engine"] == "yolo":
         return _start_detection_run(project, row, version, dataset)
+    if _task_meta(project)["engine"] == "gan":
+        return _start_generation_run(project, row, version, dataset)
     if _task_meta(project)["engine"] == "text":
         return _start_text_run(project, row, version, dataset)
 
@@ -2644,6 +3006,17 @@ def _version_pipeline(version_id):
         payload = json.loads((VERSIONS_DIR / f"{version_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    gan = (payload.get("meta") or {}).get("gan") or {}
+    if gan:
+        resize = gan.get("resize") or {}
+        return {
+            "width": resize.get("width") or gan.get("image_size"),
+            "height": resize.get("height") or gan.get("image_size"),
+            "channels": gan.get("channels") or 3,
+            "normalize": "tanh",
+            "mean": None,
+            "std": None,
+        }
     image = (payload.get("meta") or {}).get("image") or {}
     resize = image.get("resize") or {}
     standard = image.get("standardize") or {}
@@ -2774,6 +3147,21 @@ def _colab_description(run, config, engine, fallback=None):
             "run_id": int(run["id"]),
             "embedded_pipeline": True,
         }
+    if engine == "gan":
+        inp = config.get("input") or {}
+        return {
+            "classes": [],
+            "width": int(inp.get("width") or 64),
+            "height": int(inp.get("height") or 64),
+            "channels": int(inp.get("channels") or 3),
+            "latent_dim": int(config.get("latent_dim") or 100),
+            "epoch": epoch,
+            "run_id": int(run["id"]),
+            "architecture": "gan",
+            "architecture_label": config.get("architecture_label") or "GAN",
+            "embedded_pipeline": True,
+            "gan": True,
+        }
     if engine == "yolo":
         spec = config.get("detection") or {}
         inp = config.get("input") or {}
@@ -2852,6 +3240,37 @@ def run_predict(run_id):
         if not ready:
             return jsonify({"ok": False,
                             "error": "This run has no checkpoint yet — wait for training to finish."}), 409
+        if engine == "gan":
+            payload = request.get_json(silent=True) if request.is_json else None
+            payload = payload if isinstance(payload, dict) else {}
+            try:
+                count = int(payload.get("count", request.form.get("count")) or 8)
+            except (TypeError, ValueError):
+                count = 8
+            count = max(1, min(16, count))
+            seed_raw = payload.get("seed", request.form.get("seed"))
+            seed = None
+            if seed_raw not in (None, ""):
+                try:
+                    seed = int(seed_raw)
+                except (TypeError, ValueError):
+                    return jsonify({"ok": False,
+                                    "error": "Seed must be a whole number."}), 400
+            if colab_mode:
+                return _queue_inference(run, job, "generate",
+                                        text_value=json.dumps({"count": count,
+                                                               "seed": seed}))
+            from qann_app.engines import gan_inference as qgi
+            try:
+                result = qgi.generate(checkpoint, count=count, seed=seed)
+            except qgi.GanInferenceError as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 400
+            except Exception as exc:  # noqa: BLE001 - keep the page informative
+                return jsonify({"ok": False,
+                                "error": f"This checkpoint could not generate images "
+                                         f"({exc.__class__.__name__})."}), 500
+            result["ok"] = True
+            return jsonify(result)
         if engine == "text":
             payload = request.get_json(silent=True) if request.is_json else None
             text_value = (payload or {}).get("text") if isinstance(payload, dict) else None
@@ -2917,6 +3336,9 @@ def run_predict(run_id):
                 from qann_app.engines import detection_inference as qdi
                 spec = config.get("detection") or {}
                 description = qdi.describe(checkpoint, spec)
+            elif engine == "gan":
+                from qann_app.engines import gan_inference as qgi
+                description = qgi.describe(checkpoint)
             elif engine == "text":
                 from qann_app.engines import text_inference as qti
                 description = qti.describe(checkpoint)
@@ -2936,6 +3358,7 @@ def run_predict(run_id):
         description=description,
         detection=engine == "yolo",
         text=engine == "text",
+        generation=engine == "gan",
         ready=ready,
         colab=colab_mode,
         **_workspace(project, "test"),
@@ -2981,6 +3404,9 @@ def run_sample(run_id):
     dataset = qdb.get_dataset(DB_PATH, run["dataset_id"]) if run["dataset_id"] else None
     if dataset is None:
         return jsonify({"ok": False, "error": "The run's dataset is no longer available."}), 400
+    if engine == "gan":
+        return jsonify({"ok": False,
+                        "error": "GAN runs generate new images from noise — use the Generate button."}), 400
     if engine == "text":
         version = qdb.get_version(DB_PATH, run["version_id"])
         if version is None:
@@ -3045,8 +3471,8 @@ def create_project():
         flash("Give the project a name — anything you'll recognize later.", "error")
         return redirect(url_for("dashboard"))
     if task not in TASKS:
-        flash("Pick a project type: Image classification, Object detection or "
-              "Text classification.", "error")
+        flash("Pick a project type: Image classification, Image generation, "
+              "Object detection or Text classification.", "error")
         return redirect(url_for("dashboard"))
     choices = _model_choices(task)
     choice = next((item for item in choices if item["id"] == model_arch), None)
@@ -3144,11 +3570,13 @@ def project_inference(project_id):
     task = _task_meta(row)
     detection = (task["engine"] == "yolo")
     text = (task["engine"] == "text")
+    generation = (task["engine"] == "gan")
     run = qdb.get_run(DB_PATH, selected["id"]) if selected else None
     if run is None:
         return render_template("project_inference.html", run=None, config=None,
                                description=None, detection=detection, text=text,
-                               ready=False, dataset=None, **context)
+                               generation=generation, ready=False, dataset=None,
+                               **context)
 
     dataset = qdb.get_dataset(DB_PATH, run["dataset_id"]) if run["dataset_id"] else None
     checkpoint = RUNS_DIR / str(run["id"]) / "model.pt"
@@ -3160,6 +3588,9 @@ def project_inference(project_id):
                 from qann_app.engines import detection_inference as qdi
                 spec = json.loads(run["config_json"]).get("detection") or {}
                 description = qdi.describe(checkpoint, spec)
+            elif generation:
+                from qann_app.engines import gan_inference as qgi
+                description = qgi.describe(checkpoint)
             elif text:
                 from qann_app.engines import text_inference as qti
                 description = qti.describe(checkpoint)
@@ -3176,6 +3607,7 @@ def project_inference(project_id):
         description=description,
         detection=detection,
         text=text,
+        generation=generation,
         ready=ready,
         **context,
     )
@@ -3210,7 +3642,7 @@ def dataset_detail(dataset_id):
     split_rows = []
     class_max = 0
     total_images = 0
-    if view["kind"] in ("image_train_test", "detection_yolo", "text"):
+    if view["kind"] in ("image_train_test", "image_generation", "detection_yolo", "text"):
         counts = profile.get("counts") or {}
         total_images = int(profile.get("total_images")
                            or profile.get("rows")
@@ -3227,7 +3659,7 @@ def dataset_detail(dataset_id):
         if view["kind"] == "text":
             class_max = max((c.get("count") or 0)
                             for c in profile.get("class_balance") or []) or 0
-        else:
+        elif view["kind"] != "image_generation":
             class_max = max((c.get("total") or 0) for c in profile.get("classes") or []) or 0
 
     models = []
@@ -3388,7 +3820,14 @@ def prepare_dataset(dataset_id):
     meta_path = VERSIONS_DIR / f"{version_id}.json"
 
     try:
-        if kind == "image_train_test":
+        if kind == "image_generation":
+            cfg = {
+                "image_size": request.form.get("image_size"),
+                "channels": request.form.get("channels"),
+            }
+            src = UPLOAD_DIR / row["filename"]
+            qd.prepare_generation(src, meta_path, cfg)
+        elif kind == "image_train_test":
             cfg = {
                 "resize_width": request.form.get("resize_width"),
                 "resize_height": request.form.get("resize_height"),
@@ -3470,7 +3909,7 @@ def too_large(_e):
 # ---------------------------------------------------------------- landing page
 
 WORKFLOW = [
-    ("Create a project", "Choose Image classification, Object detection or Text classification. The project type fixes which files it accepts and which models it can build."),
+    ("Create a project", "Choose Image classification, Image generation, Object detection or Text classification. The project type fixes which files it accepts and which models it can build."),
     ("Upload", "CSV, image archives (ZIP), or plain text. QANN detects the data type and reports shape, dtypes, and class balance."),
     ("Freeze a version", "Resize, normalization, augmentation and split are saved as an immutable dataset version — the exact snapshot a model trains on."),
     ("Build", "Add, remove, and configure layers on a visual canvas. Out-of-shape architectures are rejected before any GPU time is spent."),

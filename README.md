@@ -12,6 +12,7 @@ Cloudflare.
 | Task | Models | Upload |
 |---|---|---|
 | Image classification | Custom CNN, MLP, MobileNetV2, ResNet-18/34/50, DenseNet-121, VGG-16 | ZIP of split class folders: `train/<class>/*.png` |
+| Image generation | GAN (DCGAN) | ZIP of images in any folder layout: `.png`, `.jpg`, `.jpeg`, `.bmp`, `.webp` |
 | Text classification | Custom RNN, BERT | CSV, TSV, TXT (`label<TAB>text`) or ZIP of class folders |
 | Object detection | YOLO26 n/s/m/l/x | YOLO-format ZIP: `images/train` + `labels/train`, optional `data.yaml` |
 
@@ -112,8 +113,8 @@ app.py                   Flask app: pages, routes, job API
 qann_app/
   datasets.py            dataset profiling and upload limits
   storage/               SQLite/D1 (db.py) and R2/files (cloud.py)
-  specs/                 model, text and detection specs + detection graphs
-  engines/               training and inference for CNN, text and YOLO
+  specs/                 model, text, GAN and detection specs + detection graphs
+  engines/               training and inference for CNN, GAN, text and YOLO
 qann_core/               remote trainer and inference runner
 qann/                    pip-installable client library and CLI
 templates/, static/      UI

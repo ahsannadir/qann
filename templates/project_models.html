@@ -64,6 +64,9 @@
     <p><strong>No detector yet.</strong> Open the {{ project.model_name or 'YOLO26' }} setup
     on one of this project's frozen versions — it shows the model's layers and takes
     the image size and training budget.</p>
+    {% elif project.engine == 'gan' %}
+    <p><strong>No GAN yet.</strong> Open the GAN setup on one of this project's frozen
+    versions — it shows the generator and discriminator and takes the training budget.</p>
     {% else %}
     <p><strong>No model yet.</strong> Open the studio on one of this project's frozen
     versions — it builds the architecture this project chose when it was created.</p>

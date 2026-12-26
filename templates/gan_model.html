@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+
+{% block title %}QANN - GAN model · {{ project.name }}{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gan.css') }}">
+{% endblock %}
+
+{% block topnav %}
+  <a href="/">Overview</a>
+  <a href="{{ url_for('dashboard') }}">Dashboard</a>
+  <a href="{{ url_for('project', project_id=project.id) }}">{{ project.name }}</a>
+{% endblock %}
+
+{% block topcta %}
+  <a class="btn btn-ghost" href="{{ url_for('project_models', project_id=project.id) }}">Back to project models</a>
+{% endblock %}
+
+{% block content %}
+{% set contract = selected_contract or {} %}
+{% set counts = contract.counts or {} %}
+{% set size = spec.input.width %}
+{% set channels = spec.input.channels %}
+{% set colour_text = 'grayscale' if channels == 1 else 'RGB colour' %}
+
+<div class="studio gan-studio" id="studio">
+
+  <section class="studio-head">
+    <div class="studio-intro">
+      <h1>GAN model</h1>
+      <p class="studio-sub">
+        A GAN learns to make new images. It trains two networks together: a
+        Generator makes images, and a Discriminator checks if they look real.
+      </p>
+      <p class="studio-sub">
+        The starting values below work well. Change them only if you want to
+        adjust the network or the training time.
+      </p>
+    </div>
+    <div class="studio-actions">
+      <p class="studio-status" id="save-status" data-state="{{ 'saved' if model else 'draft' }}">
+        {% if model %}Saved {{ model.updated_str }}{% else %}Draft — not saved{% endif %}
+      </p>
+      {% if model %}
+      <button class="btn btn-train" type="submit" form="train-form">Start training</button>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" form="gan-form">
+        {{ 'Save changes' if model else 'Save model' }}
+      </button>
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {%- for category, message in messages -%}
+      <p class="flash flash-{{ category }}">{{ message }}</p>
+    {%- endfor -%}
+  {% endwith %}
+
+  <form id="gan-form" class="studio-form" method="post"
+        action="{{ url_for('save_gan_model', project_id=project.id) }}">
+    {% if model %}<input type="hidden" name="model_id" value="{{ model.id }}">{% endif %}
+    <input type="hidden" name="architecture" value="{{ spec.architecture }}">
+
+    <div class="studio-shell">
+
+      <aside class="studio-rail" aria-label="GAN settings">
+
+        <section class="rail-block" data-block="version">
+          <header class="rail-head">
+            <h2>1. Data version</h2>
+          </header>
+          <div class="field">
+            <label for="gan-version">Version</label>
+            <select id="gan-version" name="version_id" {{ 'disabled' if model else 'required' }}
+                    data-new-model="{{ '0' if model else '1' }}">
+              {% for group in version_groups %}
+              <optgroup label="{{ group.dataset }}">
+                {% for v in group.versions %}
+                <option value="{{ v.id }}"
+                        {{ 'selected' if v.id == selected_version_id }}>
+                  {{ v.label }} · {{ v.images or 0 }} images · {{ v.width or 64 }}×{{ v.height or 64 }}×{{ v.channels or 3 }}
+                  {{ '' if v.prepared else ' · missing files' }}
+                </option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+          <p class="gan-help">
+            {% if model %}
+            This model uses the version it was saved with. To use another
+            version, create a new model.
+            {% else %}
+            The version holds your frozen images, their size and their split.
+            {% endif %}
+          </p>
+        </section>
+
+        <section class="rail-block" data-block="model">
+          <header class="rail-head">
+            <h2>2. Model</h2>
+          </header>
+
+          <div class="field">
+            <label for="gan-name">Model name</label>
+            <input id="gan-name" name="name" type="text" maxlength="80" required
+                   autocomplete="off" value="{{ spec.name }}">
+          </div>
+
+          <div class="field">
+            <span>Architecture</span>
+            <p class="det-fixed">
+              {{ entry.name }}
+              <span>Fixed for this project</span>
+            </p>
+          </div>
+
+          <p class="gan-help">
+            Output image: <strong>{{ size }}×{{ size }}, {{ colour_text }}</strong>.
+            This comes from the data version.
+          </p>
+
+          <div class="gan-summary">
+            <div>
+              <span>Train</span>
+              <strong>{{ counts.train or 0 }}</strong>
+            </div>
+            <div>
+              <span>Validate</span>
+              <strong>{{ counts.val or 0 }}</strong>
+            </div>
+            <div>
+              <span>Test</span>
+              <strong>{{ counts.test or 0 }}</strong>
+            </div>
+          </div>
+
+          {% if model %}
+          <div class="studio-delete">
+            <button class="rail-link" type="submit" form="delete-form">Delete this model</button>
+          </div>
+          {% endif %}
+        </section>
+
+        <section class="rail-block" data-block="network">
+          <header class="rail-head">
+            <h2>3. Network</h2>
+          </header>
+
+          <div class="field">
+            <label for="gan-latent">Noise vector size</label>
+            <input id="gan-latent" name="gan_latent_dim" type="number" min="8" max="512"
+                   step="1" value="{{ spec.gan.latent_dim }}" required>
+            <p class="gan-help">How many random numbers seed each image. Keep 100.</p>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="gan-gen">Generator size</label>
+              <input id="gan-gen" name="gan_generator_channels" type="number" min="8" max="256"
+                     step="8" value="{{ spec.gan.generator_channels }}" required>
+              <p class="gan-help">Base channels. More means more capacity.</p>
+            </div>
+            <div class="field">
+              <label for="gan-disc">Discriminator size</label>
+              <input id="gan-disc" name="gan_discriminator_channels" type="number" min="8" max="256"
+                     step="8" value="{{ spec.gan.discriminator_channels }}" required>
+              <p class="gan-help">Base channels. More means more capacity.</p>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="gan-leaky">Leaky ReLU slope</label>
+            <input id="gan-leaky" name="gan_leaky_slope" type="number" min="0" max="0.5"
+                   step="0.01" value="{{ spec.gan.leaky_slope }}">
+            <p class="gan-help">Keep 0.2 unless training fails.</p>
+          </div>
+        </section>
+
+        <section class="rail-block" data-block="training">
+          <header class="rail-head">
+            <h2>4. Training</h2>
+          </header>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="train-epochs">Epochs</label>
+              <input id="train-epochs" name="train_epochs" type="number" min="1" max="500"
+                     value="{{ spec.training.epochs }}" required>
+              <p class="gan-help">Full passes over the data.</p>
+            </div>
+            <div class="field">
+              <label for="train-batch">Batch size</label>
+              <input id="train-batch" name="train_batch_size" type="number" min="2" max="1024"
+                     value="{{ spec.training.batch_size }}" required>
+              <p class="gan-help">Images per training step.</p>
+            </div>
+            <div class="field">
+              <label for="train-patience">Early stop</label>
+              <input id="train-patience" name="train_patience" type="number" min="0" max="100"
+                     value="{{ spec.training.patience }}">
+              <p class="gan-help">Stop after this many epochs without gain. 0 turns it off.</p>
+            </div>
+            <div class="field">
+              <label for="train-optimizer">Optimizer</label>
+              <select id="train-optimizer" name="train_optimizer">
+                {% for name in optimizers %}
+                <option value="{{ name }}" {{ 'selected' if name == spec.training.optimizer }}>{{ name|upper }}</option>
+                {% endfor %}
+              </select>
+              <p class="gan-help">ADAM is a good default.</p>
+            </div>
+            <div class="field">
+              <label for="train-lr">Learning rate</label>
+              <input id="train-lr" name="train_lr" type="number" min="0.000001" max="1"
+                     step="any" value="{{ spec.training.lr }}" required>
+              <p class="gan-help">How big each update is. 0.0002 is a good start.</p>
+            </div>
+            <div class="field">
+              <label for="train-wd">Weight decay</label>
+              <input id="train-wd" name="train_weight_decay" type="number" min="0" max="1"
+                     step="any" value="{{ spec.training.weight_decay }}">
+              <p class="gan-help">Keep 0 unless results become unstable.</p>
+            </div>
+          </div>
+        </section>
+
+      </aside>
+
+      <section class="gan-main" aria-label="GAN overview">
+
+        <div class="gan-card">
+          <h2>How it works</h2>
+          <ol class="gan-steps">
+            <li class="gan-step">
+              <span class="gan-step-num" aria-hidden="true">1</span>
+              <div>
+                <h3>Generator makes an image</h3>
+                <p>
+                  It takes {{ spec.gan.latent_dim }} random numbers and turns them
+                  into a {{ size }}×{{ size }} {{ colour_text }} image.
+                </p>
+              </div>
+            </li>
+            <li class="gan-step">
+              <span class="gan-step-num" aria-hidden="true">2</span>
+              <div>
+                <h3>Discriminator checks the image</h3>
+                <p>
+                  It looks at real images from your dataset and fake images from
+                  the Generator. It guesses: real or fake?
+                </p>
+              </div>
+            </li>
+            <li class="gan-step">
+              <span class="gan-step-num" aria-hidden="true">3</span>
+              <div>
+                <h3>Both networks get better</h3>
+                <p>
+                  The Generator tries to fool the Discriminator. Training runs for
+                  up to {{ spec.training.epochs }} epochs and keeps the model that
+                  did best on the validation images.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="gan-card">
+          <h2>Your model</h2>
+          <div class="gan-facts">
+            <div class="gan-fact">
+              <span>Output image</span>
+              <strong>{{ size }}×{{ size }}×{{ channels }}</strong>
+              <small>{{ colour_text }}</small>
+            </div>
+            <div class="gan-fact">
+              <span>Generator parameters</span>
+              <strong>{{ "{:,}".format(analysis.generator_params) }}</strong>
+              <small>Numbers learned by the Generator</small>
+            </div>
+            <div class="gan-fact">
+              <span>Discriminator parameters</span>
+              <strong>{{ "{:,}".format(analysis.discriminator_params) }}</strong>
+              <small>Numbers learned by the Discriminator</small>
+            </div>
+            <div class="gan-fact">
+              <span>Total parameters</span>
+              <strong>{{ "{:,}".format(analysis.params) }}</strong>
+              <small>Both networks together</small>
+            </div>
+          </div>
+          <p class="gan-transforms">
+            Before training, every image is resized to
+            {{ size }}×{{ size }} and converted to {{ colour_text }}.
+            Pixel values are scaled to −1 … 1 for the network.
+          </p>
+        </div>
+
+        <div class="gan-card">
+          <h2>Your data version</h2>
+          <div class="gan-split">
+            <div>
+              <span>Train</span>
+              <strong>{{ counts.train or 0 }}</strong>
+              <small>images to learn from</small>
+            </div>
+            <div>
+              <span>Validation</span>
+              <strong>{{ counts.val or 0 }}</strong>
+              <small>images to pick the best model</small>
+            </div>
+            <div>
+              <span>Test</span>
+              <strong>{{ counts.test or 0 }}</strong>
+              <small>images for the final score</small>
+            </div>
+          </div>
+          <p class="gan-transforms">
+            {{ contract.images or 0 }} images in total. Labels are not needed.
+          </p>
+        </div>
+
+        {% if analysis.warnings %}
+        <div class="gan-card gan-warning">
+          <h2>Check this</h2>
+          {% for warning in analysis.warnings %}
+          <p>{{ warning }}</p>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+      </section>
+
+    </div>
+  </form>
+
+  <form id="train-form" method="post"
+        action="{{ url_for('start_training', model_id=model.id) if model else '' }}" hidden></form>
+  {% if model %}
+  <form id="delete-form" method="post"
+        action="{{ url_for('delete_model', model_id=model.id) }}"
+        onsubmit="return confirm('Delete “{{ model.name }}” and its runs?')" hidden></form>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var form = document.getElementById("gan-form");
+  var status = document.getElementById("save-status");
+  if (!form) return;
+
+  function markDirty() {
+    if (!status) return;
+    status.setAttribute("data-state", "dirty");
+    status.textContent = "Unsaved changes";
+  }
+
+  var versionSelect = document.getElementById("gan-version");
+  if (versionSelect && versionSelect.dataset.newModel === "1") {
+    versionSelect.addEventListener("change", function () {
+      var url = new URL(window.location.href);
+      url.searchParams.set("version", versionSelect.value);
+      window.location.href = url.toString();
+    });
+  }
+
+  form.addEventListener("input", markDirty);
+  form.addEventListener("change", markDirty);
+})();
+</script>
+{% endblock %}

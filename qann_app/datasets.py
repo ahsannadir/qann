@@ -683,6 +683,7 @@ def dataset_kind_label(kind: str) -> str:
         "tabular": "Tabular",
         "image_archive": "Image archive",
         "image_train_test": "Image splits",
+        "image_generation": "Image dataset",
         "detection_yolo": "YOLO detection",
         "text": "Text",
         "text_folders": "Text folders",
@@ -1334,10 +1335,147 @@ def profile_image_archive(path: Path):
     }
 
 
+def generation_members(names):
+    """Image members of a ZIP for image generation — folder names are ignored."""
+    members = []
+    for name in names:
+        if not name or name.endswith("/") or "__MACOSX" in name:
+            continue
+        parts = [part for part in name.split("/") if part]
+        if not parts or any(Path(part).name.startswith(".") for part in parts):
+            continue
+        if Path(parts[-1]).suffix.lower() not in IMAGE_EXTS:
+            continue
+        members.append(name)
+    return sorted(members)
+
+
+def generation_split(n):
+    """Deterministic 80/10/10 train/val/test counts for an unlabelled image pool."""
+    n = max(0, int(n))
+    if n < 4:
+        return {"train": n, "val": 0, "test": 0}
+    test = max(1, int(round(n * 0.10)))
+    val = max(1, int(round(n * 0.10)))
+    while n - val - test < 1 and (val > 0 or test > 0):
+        if val >= test and val > 0:
+            val -= 1
+        elif test > 0:
+            test -= 1
+        else:
+            break
+    return {"train": n - val - test, "val": val, "test": test}
+
+
+def profile_generation(path: Path):
+    """Profile an unlabelled image ZIP for a GAN: counts, formats and first dims."""
+    with zipfile.ZipFile(path) as zf:
+        infos = [zi for zi in zf.infolist() if not zi.is_dir()]
+        names = generation_members([zi.filename for zi in infos])
+        counts_ext = {}
+        first_dims = None
+        sample_paths = []
+        for name in names:
+            ext = Path(name).suffix.lower()
+            counts_ext[ext] = counts_ext.get(ext, 0) + 1
+            if len(sample_paths) < 6:
+                sample_paths.append(name)
+            if first_dims is None:
+                try:
+                    with zf.open(name) as handle:
+                        first_dims = _dims_label(handle.read())
+                except Exception:
+                    pass
+    total = len(names)
+    counts = generation_split(total)
+    warnings = []
+    if total < 10:
+        warnings.append(f"only {total} image(s) found — image generation needs at least 10")
+    if not total:
+        warnings.append("no PNG, JPG, BMP or WebP images inside this archive")
+    return {
+        "layout": "images",
+        "classes": [],
+        "class_labels": [],
+        "n_classes": 0,
+        "counts": counts,
+        "split": counts,
+        "total_images": total,
+        "image_counts": counts_ext,
+        "first_dims": first_dims,
+        "sample_paths": sample_paths,
+        "preview": [Path(p).name for p in sample_paths],
+        "warnings": warnings,
+        "columns_info": [],
+        "preview_cols": [],
+        "class_balance": None,
+    }
+
+
+def prepare_generation(src: Path, dst_meta: Path, cfg: dict):
+    """Freeze the GAN image contract: square size, channels and split counts."""
+    try:
+        size = int(str(cfg.get("image_size") or "64").strip())
+    except (TypeError, ValueError):
+        raise ValueError("Image size must be a whole number.")
+    if size not in (16, 32, 64, 128, 256):
+        raise ValueError("Image size must be 16, 32, 64, 128 or 256.")
+    try:
+        channels = int(str(cfg.get("channels") or "3").strip())
+    except (TypeError, ValueError):
+        raise ValueError("Channels must be 1 or 3.")
+    if channels not in (1, 3):
+        raise ValueError("Channels must be 1 (grayscale) or 3 (RGB).")
+
+    with zipfile.ZipFile(src) as zf:
+        infos = [zi for zi in zf.infolist() if not zi.is_dir()]
+        names = generation_members([zi.filename for zi in infos])
+    total = len(names)
+    if total < 10:
+        raise ValueError(
+            f"Image generation needs at least 10 images to build train, validation "
+            f"and test splits — this archive has {total}.")
+    counts = generation_split(total)
+    stats = {
+        "kind": "gan",
+        "resize": f"{size}\u00d7{size}",
+        "image_size": size,
+        "channels": channels,
+        "counts": counts,
+        "images": total,
+        "normalize": "tanh [-1, 1]",
+        "augmentation": [],
+        "class_labels": [],
+    }
+    meta = {
+        "stats": stats,
+        "meta": {
+            "gan": {
+                "image_size": size,
+                "resize": {"width": size, "height": size},
+                "channels": channels,
+                "counts": counts,
+            }
+        },
+    }
+    dst_meta.write_text(dumps_json(meta), encoding="utf-8")
+    return stats
+
+
 def profile_dataset(path: Path, task=None):
     kind = detect_kind(path)
     if kind is None:
         return None, None
+    if task == "image_generation":
+        if path.suffix.lower() != ".zip":
+            return None, None
+        try:
+            profile = profile_generation(path)
+        except Exception:
+            return None, None
+        if not profile.get("total_images"):
+            return None, None
+        return "image_generation", profile
     if task == "object_detection":
         try:
             return "detection_yolo", profile_detection(path)
@@ -1410,6 +1548,11 @@ def summarize(profile, kind):
         if profile.get("avg_tokens") is not None:
             parts.append(f"avg {profile['avg_tokens']} tokens")
         return " · ".join(parts)
+    if kind == "image_generation":
+        n_imgs = int(profile.get("total_images") or 0)
+        exts = ", ".join(f"{v} {k}" for k, v in
+                         (profile.get("image_counts") or {}).items()) or "no images"
+        return f"{n_imgs:,} images · {exts}"
     if kind == "image_archive":
         n_imgs = sum(profile["image_counts"].values())
         exts = ", ".join(f"{v} {k}" for k, v in profile["image_counts"].items()) or "no images"

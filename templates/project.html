@@ -88,6 +88,10 @@
         {% if project.engine == 'yolo' %}
         Upload a YOLO ZIP laid out as <span class="mono">images/train/</span> and
         <span class="mono">labels/train/</span>.
+        {% elif project.engine == 'gan' %}
+        Upload a ZIP of images (<span class="mono">.png</span>,
+        <span class="mono">.jpg</span>, <span class="mono">.bmp</span>,
+        <span class="mono">.webp</span>) — folder names are ignored.
         {% elif project.modality == 'text' %}
         Upload a labelled <span class="mono">.csv</span>, <span class="mono">.tsv</span>,
         <span class="mono">label&lt;TAB&gt;text .txt</span> file or a ZIP of
@@ -126,6 +130,8 @@
         {% if project.engine == 'yolo' %}
         No detector bound to this project yet. Freeze a dataset version, then build a
         YOLO26 model on it.
+        {% elif project.engine == 'gan' %}
+        No GAN bound to this project yet. Freeze a dataset version, then build a GAN on it.
         {% elif project.modality == 'text' %}
         No text model bound to this project yet. Freeze a dataset version, then build
         {{ project.model_name or 'an RNN or BERT model' }} on it.
@@ -155,7 +161,7 @@
           </span>
           <span class="badge {{ 'badge-prepared' if r.status == 'completed' else ('badge-warn' if r.status == 'failed' else 'badge-new') }}">{{ r.status }}</span>
           <span class="ws-row-meta">
-            {% if r.primary_value is not none %}{{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}{% else %}—{% endif %}
+            {{ r.primary_text or '—' }}
           </span>
         </li>
         {% endfor %}

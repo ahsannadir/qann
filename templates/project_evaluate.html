@@ -46,11 +46,7 @@
           </span>
         </span>
         <span class="ws-row-meta">
-          {% if r.primary_value is not none %}
-          {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}
-          {% else %}
-          —
-          {% endif %}
+          {{ r.primary_text or '—' }}
         </span>
         <a class="ws-row-action" href="{{ url_for('run_page', run_id=r.id) }}#results">View evaluation</a>
       </li>

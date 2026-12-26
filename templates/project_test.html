@@ -18,6 +18,9 @@
         {% if project.modality == 'text' %}
         Type text and it is tokenized exactly as the training set was, then scored
         by the best-validation weights.
+        {% elif project.engine == 'gan' %}
+        Pick a seed and the best-validation generator samples new images at the
+        frozen image size.
         {% else %}
         Send an image and it is processed exactly as the training set was, then
         scored by the best-validation weights.
@@ -48,11 +51,11 @@
           </a>
           <span class="ws-row-sub">
             {{ r.dataset_name }} · {{ r.created_str }}
-            {% if r.primary_value is not none %} · {{ '%.1f%%'|format(100 * r.primary_value) }} {{ r.primary_label }}{% endif %}
+            {% if r.primary_value is not none %} · {{ r.primary_text }}{% endif %}
           </span>
         </span>
         <span class="badge badge-prepared">checkpoint</span>
-        <a class="ws-row-action" href="{{ url_for('run_predict', run_id=r.id) }}">{{ 'Detect objects' if project.engine == 'yolo' else ('Classify text' if project.engine == 'text' else 'Classify an image') }}</a>
+        <a class="ws-row-action" href="{{ url_for('run_predict', run_id=r.id) }}">{{ 'Detect objects' if project.engine == 'yolo' else ('Generate images' if project.engine == 'gan' else ('Classify text' if project.engine == 'text' else 'Classify an image')) }}</a>
       </li>
       {% endfor %}
     </ul>

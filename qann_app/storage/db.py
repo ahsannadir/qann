@@ -11,10 +11,12 @@ import sqlite3
 
 from . import cloud
 
-TASKS = ("image_classification", "text_classification", "object_detection")
+TASKS = ("image_classification", "text_classification", "object_detection",
+         "image_generation")
 
 PROJECT_TASK_CHECK = (
-    "CHECK (task IN ('image_classification', 'text_classification', 'object_detection'))"
+    "CHECK (task IN ('image_classification', 'text_classification', "
+    "'object_detection', 'image_generation'))"
 )
 
 SCHEMA = f"""
@@ -195,15 +197,18 @@ def connect(path):
 def _migrate_project_tasks(conn):
     """SQLite cannot alter a CHECK, so an older projects table is rebuilt once.
 
-    The rebuild preserves ids, names, tasks and timestamps; every child table
-    points at project ids, which do not change.
+    The rebuild preserves ids, names, tasks, model choice, owner and timestamps;
+    every child table points at project ids, which do not change.
     """
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'projects'"
     ).fetchone()
     sql = (row["sql"] if row else "") or ""
-    if "object_detection" in sql:
+    if "image_generation" in sql:
         return
+    columns = {item["name"] for item in conn.execute("PRAGMA table_info(projects)")}
+    model_expr = "model_arch" if "model_arch" in columns else "NULL"
+    user_expr = "user_id" if "user_id" in columns else "NULL"
     conn.execute("ALTER TABLE projects RENAME TO projects_legacy")
     conn.execute(
         f"""
@@ -211,13 +216,16 @@ def _migrate_project_tasks(conn):
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             name       TEXT NOT NULL,
             task       TEXT NOT NULL {PROJECT_TASK_CHECK},
+            model_arch TEXT,
+            user_id    INTEGER,
             created_at TEXT NOT NULL
         )
         """
     )
     conn.execute(
-        "INSERT INTO projects (id, name, task, created_at)"
-        " SELECT id, name, task, created_at FROM projects_legacy"
+        "INSERT INTO projects (id, name, task, model_arch, user_id, created_at)"
+        f" SELECT id, name, task, {model_expr}, {user_expr}, created_at"
+        " FROM projects_legacy"
     )
     conn.execute("DROP TABLE projects_legacy")
 
