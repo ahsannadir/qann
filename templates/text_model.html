@@ -19,18 +19,27 @@
 {% block content %}
 {% set is_rnn = spec.architecture == 'rnn' %}
 {% set contract = selected_contract or {} %}
+{% set counts = contract.counts or {} %}
 {% set vocab = contract.vocab_size or 0 %}
 {% set classes = spec.classes %}
+{% set total_examples = (counts.train or 0) + (counts.val or 0) + (counts.test or 0) %}
+{% set labels = (contract.class_labels or spec.class_labels or []) %}
+{% set pooling_labels = {'mean': 'Mean', 'max': 'Max', 'last': 'Last hidden state'} %}
+{% set pooling_label = pooling_labels.get(spec.rnn.pooling, spec.rnn.pooling) if is_rnn else '' %}
 
-<div class="studio" id="studio">
+<div class="studio overview-studio" id="studio">
 
   <section class="studio-head">
     <div class="studio-intro">
       <h1>Model Studio</h1>
       <p class="studio-sub">
+        A text classifier reads one piece of text and picks the class that fits it.
         This project fixed its architecture when it was created: {{ entry.name }}.
-        The frozen version fixes the class order, maximum sequence length and vocabulary;
-        adjust the family settings and training budget here.
+        The frozen version fixes the classes, the maximum token length and the vocabulary.
+      </p>
+      <p class="studio-sub">
+        The starting values below work well. Change them only if you want to
+        adjust the network or the training time.
       </p>
     </div>
     <div class="studio-actions">
@@ -63,11 +72,10 @@
 
         <section class="rail-block" data-block="version">
           <header class="rail-head">
-            <h2>Version</h2>
-            <span class="rail-meta">frozen data</span>
+            <h2>1. Data version</h2>
           </header>
           <div class="field">
-            <label for="text-version">Dataset version</label>
+            <label for="text-version">Version</label>
             <select id="text-version" name="version_id" {{ 'disabled' if model else 'required' }}
                     data-new-model="{{ '0' if model else '1' }}">
               {% for group in version_groups %}
@@ -82,25 +90,24 @@
               {% endfor %}
             </select>
           </div>
-          <p class="rail-note" id="version-note">
+          <p class="overview-help">
             {% if model %}
-            A model stays linked to the version it was built for. Create another
-            model to train on a different version.
+            This model uses the version it was saved with. To use another
+            version, create a new model.
             {% else %}
-            The version supplies the stratified train/val/test splits, class order,
-            word vocabulary and frozen maximum length.
+            The version holds your frozen text splits, class order, word vocabulary
+            and maximum token length.
             {% endif %}
           </p>
         </section>
 
         <section class="rail-block" data-block="model">
           <header class="rail-head">
-            <h2>Model</h2>
-            <span class="rail-meta">{{ entry.name }} · {{ entry.family }}</span>
+            <h2>2. Model</h2>
           </header>
 
           <div class="field">
-            <label for="text-name">Name</label>
+            <label for="text-name">Model name</label>
             <input id="text-name" name="name" type="text" maxlength="80" required
                    autocomplete="off" value="{{ spec.name }}">
           </div>
@@ -109,24 +116,28 @@
             <span>Architecture</span>
             <p class="det-fixed">
               {{ entry.name }}
-              <span>fixed at project creation · {{ "{:,}".format(analysis.params) }} params · {{ classes }} classes</span>
+              <span>Fixed for this project</span>
             </p>
           </div>
-          <p class="rail-note">{{ entry.summary }} {{ entry.note }}</p>
+
+          <p class="overview-help">{{ entry.summary }} {{ entry.note }}</p>
 
           <div class="field">
-            <span>Maximum sequence length</span>
+            <label for="text-max-length">Maximum token length</label>
             <p class="det-fixed">
               {{ spec.input.max_length }} tokens
-              <span>frozen with the version — preprocessing and model stay in sync</span>
+              <span>Frozen with the version</span>
+            </p>
+            <p class="overview-help">
+              Longer text is cut. Shorter text is padded.
             </p>
           </div>
 
           <div class="field">
             <span>Classes</span>
-            <p class="rail-note">
-              {{ classes }} classes:
-              {{ (contract.class_labels or spec.class_labels or [])[:10] | join(' · ') }}{% if classes > 10 %} · +{{ classes - 10 }} more{% endif %}
+            <p class="det-fixed">
+              {{ classes }} classes
+              <span>{{ labels[:10] | join(' · ') }}{% if classes > 10 %} · +{{ classes - 10 }} more{% endif %}</span>
             </p>
           </div>
 
@@ -137,10 +148,9 @@
           {% endif %}
         </section>
 
-        <section class="rail-block" data-block="family">
+        <section class="rail-block" data-block="network">
           <header class="rail-head">
-            <h2>{{ 'RNN' if is_rnn else 'BERT' }}</h2>
-            <span class="rail-meta">architecture settings</span>
+            <h2>3. Network</h2>
           </header>
 
           {% if is_rnn %}
@@ -151,27 +161,32 @@
               <option value="{{ value }}" {{ 'selected' if value == spec.rnn.cell }}>{{ label }}</option>
               {% endfor %}
             </select>
+            <p class="overview-help">LSTM is a good default.</p>
           </div>
           <div class="field-grid">
             <div class="field">
               <label for="rnn-embedding">Embedding dim</label>
               <input id="rnn-embedding" name="rnn_embedding_dim" type="number" min="8" max="1024"
                      step="1" value="{{ spec.rnn.embedding_dim }}" required>
+              <p class="overview-help">Size of each token vector.</p>
             </div>
             <div class="field">
               <label for="rnn-hidden">Hidden size</label>
               <input id="rnn-hidden" name="rnn_hidden_size" type="number" min="8" max="1024"
                      step="1" value="{{ spec.rnn.hidden_size }}" required>
+              <p class="overview-help">Size of the recurrent state.</p>
             </div>
             <div class="field">
               <label for="rnn-layers">Layers</label>
               <input id="rnn-layers" name="rnn_num_layers" type="number" min="1" max="4"
                      step="1" value="{{ spec.rnn.num_layers }}" required>
+              <p class="overview-help">Number of stacked layers.</p>
             </div>
             <div class="field">
               <label for="rnn-dropout">Dropout</label>
               <input id="rnn-dropout" name="rnn_dropout" type="number" min="0" max="0.9"
                      step="0.05" value="{{ spec.rnn.dropout }}">
+              <p class="overview-help">Keep 0.3 unless the model overfits.</p>
             </div>
           </div>
           <div class="field">
@@ -181,15 +196,16 @@
               <option value="{{ value }}" {{ 'selected' if value == spec.rnn.pooling }}>{{ label }}</option>
               {% endfor %}
             </select>
+            <p class="overview-help">How the token states become one vector.</p>
           </div>
           <label class="check-field">
             <input type="checkbox" name="rnn_bidirectional" value="1"
                    {{ 'checked' if spec.rnn.bidirectional }}>
-            <span>Bidirectional (2 directions)</span>
+            <span>Bidirectional (read both directions)</span>
           </label>
-          <p class="rail-note">
+          <p class="overview-help">
             The embedding table reads the {{ "{:,}".format(vocab) }} word ids frozen in
-            this version — no pretrained weights are downloaded.
+            this version. No pretrained weights are downloaded.
           </p>
           {% else %}
           <div class="field">
@@ -199,19 +215,21 @@
               <option value="{{ name }}" {{ 'selected' if name == spec.bert.model }}>{{ name }}</option>
               {% endfor %}
             </select>
+            <p class="overview-help">BERT uses its own WordPiece tokenizer.</p>
           </div>
           <div class="field">
             <label for="bert-warmup">Warmup ratio</label>
             <input id="bert-warmup" name="bert_warmup_ratio" type="number" min="0" max="0.5"
                    step="0.01" value="{{ spec.bert.warmup_ratio }}">
+            <p class="overview-help">Share of training used to warm up the learning rate.</p>
           </div>
           <label class="check-field">
             <input type="checkbox" name="bert_freeze_encoder" value="1"
                    {{ 'checked' if spec.bert.freeze_encoder }}>
             <span>Freeze the encoder (train the classification head only)</span>
           </label>
-          <p class="rail-note">
-            BERT uses its own WordPiece tokenizer. The first run downloads
+          <p class="overview-help">
+            The first run downloads
             <span class="mono">{{ spec.bert.model }}</span> into the Hugging Face cache.
           </p>
           {% endif %}
@@ -219,8 +237,7 @@
 
         <section class="rail-block" data-block="training">
           <header class="rail-head">
-            <h2>Training</h2>
-            <span class="rail-meta">travels with the spec</span>
+            <h2>4. Training</h2>
           </header>
 
           <div class="field-grid">
@@ -228,16 +245,19 @@
               <label for="train-epochs">Epochs</label>
               <input id="train-epochs" name="train_epochs" type="number" min="1" max="100"
                      value="{{ spec.training.epochs }}" required>
+              <p class="overview-help">Full passes over the data.</p>
             </div>
             <div class="field">
               <label for="train-batch">Batch size</label>
               <input id="train-batch" name="train_batch_size" type="number" min="1" max="1024"
                      value="{{ spec.training.batch_size }}" required>
+              <p class="overview-help">Examples per training step.</p>
             </div>
             <div class="field">
               <label for="train-patience">Early stop</label>
               <input id="train-patience" name="train_patience" type="number" min="0" max="50"
                      value="{{ spec.training.patience }}">
+              <p class="overview-help">Stop after this many epochs without gain. 0 turns it off.</p>
             </div>
             <div class="field">
               <label for="train-optimizer">Optimizer</label>
@@ -246,192 +266,172 @@
                 <option value="{{ name }}" {{ 'selected' if name == spec.training.optimizer }}>{{ name|upper }}</option>
                 {% endfor %}
               </select>
+              <p class="overview-help">{{ 'ADAMW is a good default.' if not is_rnn else 'ADAM is a good default.' }}</p>
             </div>
             <div class="field">
               <label for="train-lr">Learning rate</label>
               <input id="train-lr" name="train_lr" type="number" min="0.0000001" max="1"
                      step="any" value="{{ spec.training.lr }}" required>
+              <p class="overview-help">How big each update is.</p>
             </div>
             <div class="field">
               <label for="train-wd">Weight decay</label>
               <input id="train-wd" name="train_weight_decay" type="number" min="0" max="1"
                      step="any" value="{{ spec.training.weight_decay }}">
+              <p class="overview-help">Keep 0 unless results become unstable.</p>
             </div>
           </div>
-          <p class="rail-note">
-            Loss is cross-entropy. Early stopping watches validation loss and restores
-            the best-validation checkpoint before scoring the test split.
+          <p class="overview-help">
+            Loss is cross-entropy. Training watches validation loss and keeps the
+            model that did best on the validation examples.
           </p>
         </section>
 
       </aside>
 
-      <section class="studio-map" aria-label="Text model summary">
+      <section class="overview-main" aria-label="Text model overview">
 
-        <div class="map-bar">
-          <p class="map-bar-label" id="text-meta">{{ entry.name }} · text classification · {{ contract.tokenizer or 'regex-word' }} tokenizer</p>
-          <dl class="map-stats">
-            <div><dt>params</dt><dd>{{ "{:,}".format(analysis.params) }}</dd></div>
-            <div><dt>layers</dt><dd>{{ analysis.layers }}</dd></div>
-            <div><dt>classes</dt><dd>{{ classes }}</dd></div>
-            <div><dt>max length</dt><dd>{{ spec.input.max_length }}</dd></div>
-            {% if is_rnn %}
-            <div><dt>vocab</dt><dd>{{ "{:,}".format(vocab) }}</dd></div>
-            <div><dt>tokenizer</dt><dd>word-level</dd></div>
-            {% else %}
-            <div><dt>tokenizer</dt><dd>WordPiece</dd></div>
-            <div><dt>encoder</dt><dd>{{ spec.bert.model }}</dd></div>
-            {% endif %}
-            <div><dt>output</dt><dd>{{ analysis.output }}</dd></div>
-          </dl>
-        </div>
-
-        <div class="map-notes">
-          <p class="map-note">{{ analysis.detail }}.</p>
-          <p class="map-note">
-            Training runs on {{ 'CPU' if not spec else 'the available device' }} and reads only
-            the frozen version's splits. The best-validation checkpoint is saved with its
-            tokenizer contract so Inference can score raw text later.
-          </p>
-          {% for warning in analysis.warnings %}
-          <p class="map-note"><strong>Note:</strong> {{ warning }}</p>
-          {% endfor %}
-        </div>
-
-        <div class="map-scroll">
-          <div class="map-canvas">
-            <div class="map-stack">
-              <p class="stack-root">
-                input · text → tokens (max {{ spec.input.max_length }})
-                → {{ classes }} classes · {{ analysis.layers }} layers · {{ "{:,}".format(analysis.params) }} params
-              </p>
-
-              <section class="det-stage" aria-label="Preprocessing">
-                <p class="stack-stage">
-                  <span>Text pipeline</span>
-                  <span>frozen with the version</span>
+        <div class="overview-card">
+          <h2>How it works</h2>
+          <ol class="overview-steps">
+            <li class="overview-step">
+              <span class="overview-step-num" aria-hidden="true">1</span>
+              <div>
+                <h3>Text becomes tokens</h3>
+                <p>
+                  {% if is_rnn %}
+                  Each example is lowercased and split into words from the frozen
+                  vocabulary ({{ "{:,}".format(vocab) }} entries).
+                  {% else %}
+                  Each example is split into WordPiece tokens by
+                  {{ spec.bert.model }}.
+                  {% endif %}
+                  Every example is cut or padded to {{ spec.input.max_length }} tokens.
                 </p>
-                <div class="det-layer-grid">
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">01</span>
-                      <span class="node-title">Tokenize</span>
-                    </div>
-                    <p class="node-sub">
-                      {% if is_rnn %}
-                      Lowercased word tokens · vocabulary {{ "{:,}".format(vocab) }} entries
-                      {% else %}
-                      WordPiece tokenizer from {{ spec.bert.model }}
-                      {% endif %}
-                    </p>
-                  </article>
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">02</span>
-                      <span class="node-title">Truncate / pad</span>
-                    </div>
-                    <p class="node-sub">Maximum {{ spec.input.max_length }} tokens per example</p>
-                  </article>
-                </div>
-              </section>
-
-              {% if is_rnn %}
-              <section class="det-stage" aria-label="RNN architecture">
-                <p class="stack-stage">
-                  <span>Custom RNN</span>
-                  <span>{{ spec.rnn.num_layers }} × {{ spec.rnn.cell|upper }} · {{ 'bidirectional' if spec.rnn.bidirectional else 'unidirectional' }}</span>
-                </p>
-                <div class="det-layer-grid">
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">03</span>
-                      <span class="node-title">Embedding</span>
-                    </div>
-                    <p class="node-sub">{{ "{:,}".format(vocab) }} × {{ spec.rnn.embedding_dim }} · padding id 0</p>
-                  </article>
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">04</span>
-                      <span class="node-title">{{ spec.rnn.cell|upper }} stack</span>
-                    </div>
-                    <p class="node-sub">{{ spec.rnn.num_layers }} layer{{ '' if spec.rnn.num_layers == 1 else 's' }} · hidden {{ spec.rnn.hidden_size }} · dropout {{ spec.rnn.dropout }}</p>
-                  </article>
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">05</span>
-                      <span class="node-title">Pooling</span>
-                    </div>
-                    <p class="node-sub">{{ spec.rnn.pooling }} over non-padding hidden states</p>
-                  </article>
-                </div>
-              </section>
-              {% else %}
-              <section class="det-stage" aria-label="BERT architecture">
-                <p class="stack-stage">
-                  <span>Transformer encoder</span>
-                  <span>{{ spec.bert.model }} · fine-tuning</span>
-                </p>
-                <div class="det-layer-grid">
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">03</span>
-                      <span class="node-title">Encoder</span>
-                    </div>
-                    <p class="node-sub">12 transformer layers · hidden 768 · 12 heads</p>
-                  </article>
-                  <article class="node node-stack">
-                    <div class="node-head">
-                      <span class="node-index">04</span>
-                      <span class="node-title">Pooler / dropout</span>
-                    </div>
-                    <p class="node-sub">{{ 'frozen encoder — head only' if spec.bert.freeze_encoder else 'all encoder weights train' }}</p>
-                  </article>
-                </div>
-              </section>
-              {% endif %}
-
-              <div class="node node-output node-stack det-output">
-                <div class="node-head">
-                  <span class="node-index">out</span>
-                  <span class="node-title">Class logits</span>
-                </div>
-                <dl class="node-rows">
-                  <div class="node-row"><dt>classes</dt><dd>{{ classes }}</dd></div>
-                  <div class="node-row"><dt>softmax</dt><dd>at inference</dd></div>
-                </dl>
               </div>
+            </li>
+            <li class="overview-step">
+              <span class="overview-step-num" aria-hidden="true">2</span>
+              <div>
+                <h3>The network reads the sequence</h3>
+                <p>
+                  {% if is_rnn %}
+                  An embedding table turns each token into {{ spec.rnn.embedding_dim }}
+                  numbers. {{ spec.rnn.num_layers }} × {{ spec.rnn.cell|upper }}
+                  layer{{ '' if spec.rnn.num_layers == 1 else 's' }} with
+                  {{ spec.rnn.hidden_size }} hidden units
+                  {{ 'read both directions' if spec.rnn.bidirectional else 'reads one direction' }}.
+                  {% else %}
+                  {{ spec.bert.model }} has {{ analysis.layers - 2 }} transformer layers.
+                  {% if spec.bert.freeze_encoder %}
+                  Its weights stay frozen and only the classification head trains.
+                  {% else %}
+                  It reads all tokens at once, and all weights are fine-tuned on your data.
+                  {% endif %}
+                  {% endif %}
+                </p>
+              </div>
+            </li>
+            <li class="overview-step">
+              <span class="overview-step-num" aria-hidden="true">3</span>
+              <div>
+                <h3>Classifier picks a class</h3>
+                <p>
+                  {% if is_rnn %}
+                  {{ pooling_label }} pooling turns the token states into one vector.
+                  {% else %}
+                  The pooled output becomes one vector.
+                  {% endif %}
+                  A linear layer gives one score for each of the {{ classes }} classes,
+                  and softmax turns the scores into probabilities at inference. Training
+                  runs for up to {{ spec.training.epochs }} epochs.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="overview-card">
+          <h2>Your model</h2>
+          <div class="overview-facts">
+            <div class="overview-fact">
+              <span>Output</span>
+              <strong>{{ classes }} classes</strong>
+              <small>Softmax at inference</small>
+            </div>
+            <div class="overview-fact">
+              <span>Parameters</span>
+              <strong>{{ "{:,}".format(analysis.params) }}</strong>
+              <small>Numbers learned by the model</small>
+            </div>
+            <div class="overview-fact">
+              <span>Layers</span>
+              <strong>{{ analysis.layers }}</strong>
+              <small>{{ 'Embedding, recurrent stack and classifier' if is_rnn else 'Transformer layers and classifier' }}</small>
+            </div>
+            <div class="overview-fact">
+              <span>Max tokens</span>
+              <strong>{{ spec.input.max_length }}</strong>
+              <small>Per example, frozen with the version</small>
+            </div>
+            {% if is_rnn %}
+            <div class="overview-fact">
+              <span>Vocabulary</span>
+              <strong>{{ "{:,}".format(vocab) }}</strong>
+              <small>Word tokens frozen with the version</small>
+            </div>
+            {% else %}
+            <div class="overview-fact">
+              <span>Encoder</span>
+              <strong>{{ spec.bert.model }}</strong>
+              <small>{{ 'Frozen encoder' if spec.bert.freeze_encoder else 'Fine-tuned encoder' }}</small>
+            </div>
+            {% endif %}
+          </div>
+          <p class="overview-transforms">
+            {{ analysis.detail }}. Before training, every example is cut or padded to
+            {{ spec.input.max_length }} tokens, and padding tokens are ignored.
+          </p>
+        </div>
+
+        <div class="overview-card">
+          <h2>Your data version</h2>
+          <div class="overview-split">
+            <div>
+              <span>Train</span>
+              <strong>{{ counts.train or 0 }}</strong>
+              <small>examples to learn from</small>
+            </div>
+            <div>
+              <span>Validation</span>
+              <strong>{{ counts.val or 0 }}</strong>
+              <small>examples to pick the best model</small>
+            </div>
+            <div>
+              <span>Test</span>
+              <strong>{{ counts.test or 0 }}</strong>
+              <small>examples for the final score</small>
             </div>
           </div>
+          <p class="overview-transforms">
+            {{ total_examples }} examples in total, with {{ classes }} classes.
+            {% if is_rnn %}
+            Vocabulary: {{ "{:,}".format(vocab) }} word tokens.
+            {% else %}
+            Tokenizer: WordPiece from {{ spec.bert.model }}.
+            {% endif %}
+          </p>
         </div>
 
-        <section class="stage-panel" aria-label="Frozen version summary">
-          <header class="stage-head">
-            <h2>Frozen version</h2>
-            <span class="stage-meta">
-              {{ contract.classes or classes }} classes · {{ (contract.counts or {}).get('train', 0) }} / {{ (contract.counts or {}).get('val', 0) }} / {{ (contract.counts or {}).get('test', 0) }} examples
-            </span>
-          </header>
-          <div class="stage-scroll">
-            <table class="stage-table">
-              <thead>
-                <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Split (train / val / test)</th>
-                    <td>{{ (contract.counts or {}).get('train', 0) }} / {{ (contract.counts or {}).get('val', 0) }} / {{ (contract.counts or {}).get('test', 0) }}</td></tr>
-                <tr><th scope="row">Max sequence length</th><td>{{ spec.input.max_length }} tokens</td></tr>
-                {% if is_rnn %}
-                <tr><th scope="row">Vocabulary</th><td>{{ "{:,}".format(vocab) }} tokens · lowercase {{ 'on' if contract.lowercase is not false else 'off' }}</td></tr>
-                {% endif %}
-                <tr><th scope="row">Estimated parameters</th><td>{{ "{:,}".format(analysis.params) }}</td></tr>
-                <tr><th scope="row">Loss</th><td>cross-entropy</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {% if analysis.warnings %}
+        <div class="overview-card overview-warning">
+          <h2>Check this</h2>
+          {% for warning in analysis.warnings %}
+          <p>{{ warning }}</p>
+          {% endfor %}
+        </div>
+        {% endif %}
+
       </section>
 
     </div>
