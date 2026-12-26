@@ -74,7 +74,8 @@ def execute(db_path: Path, run_id: int):
     config = json.loads(run["config_json"])
     spec = qy.normalize_spec(config.get("detection") or {})
     training = spec["training"]
-    run_dir = Path(config.get("runs_dir") or "data/runs") / str(run_id)
+    # Resolve so Ultralytics does not prepend runs/detect/ to a relative path.
+    run_dir = (Path(config.get("runs_dir") or "data/runs") / str(run_id)).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     log = RunLog(run_dir / "log.jsonl")
     started = time.time()

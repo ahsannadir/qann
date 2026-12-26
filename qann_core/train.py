@@ -135,7 +135,9 @@ def _prepare_yolo_db(workdir: Path, job: dict, data_dir: Path, runs_dir: Path):
 
 def run_job(client: JobClient, workdir: Path, poll_interval: float = 2.0):
     """Claim and run one job. Returns the final status string."""
-    workdir = Path(workdir)
+    # Ultralytics adds runs/detect/ in front of relative project paths, so the
+    # weights would land somewhere else than where we look for them.
+    workdir = Path(workdir).expanduser().resolve()
     workdir.mkdir(parents=True, exist_ok=True)
 
     claim = client.claim()
